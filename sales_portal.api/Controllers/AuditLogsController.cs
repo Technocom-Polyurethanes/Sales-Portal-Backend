@@ -161,7 +161,45 @@ public class AuditLogsController(
             day.count
         }).ToList();
 
-        return Ok(new { totalCount, byAction, byCategory, byOutcome, byActor, byDay });
+        var signIns = await query.CountAsync(
+            log => log.Action == AuditActions.Login && log.Outcome == "success", cancellationToken);
+        var activeUsers = await query
+            .Where(log => log.ActorUserId != null &&
+                log.ActorUsername != null && log.ActorUsername.Trim() != "")
+            .Select(log => log.ActorUserId)
+            .Distinct()
+            .CountAsync(cancellationToken);
+        var failedSignIns = await query.CountAsync(
+            log => log.Action == AuditActions.LoginFailed, cancellationToken);
+        var lastFailedSignIn = await query
+            .Where(log => log.Action == AuditActions.LoginFailed)
+            .OrderByDescending(log => log.OccurredAt)
+            .ThenByDescending(log => log.Id)
+            .Select(log => new { log.OccurredAt, log.ActorUsername })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var hourCounts = await query
+            .GroupBy(log => log.OccurredAt.DateTime.Hour)
+            .Select(group => new { hour = group.Key, count = group.Count() })
+            .ToListAsync(cancellationToken);
+        var countsByHour = hourCounts.ToDictionary(row => row.hour, row => row.count);
+        // Keys are UTC hours; the client shifts them to viewer-local time and fills empty buckets.
+        var byHour = Enumerable.Range(0, 24)
+            .Select(hour => new
+            {
+                key = hour.ToString("D2", CultureInfo.InvariantCulture),
+                count = countsByHour.GetValueOrDefault(hour)
+            })
+            .ToList();
+
+        return Ok(new
+        {
+            totalCount, byAction, byCategory, byOutcome, byActor, byDay,
+            signIns, activeUsers, failedSignIns,
+            lastFailedSignInAt = lastFailedSignIn?.OccurredAt,
+            lastFailedSignInUsername = lastFailedSignIn?.ActorUsername,
+            byHour
+        });
     }
 
     [HttpGet("export")]
