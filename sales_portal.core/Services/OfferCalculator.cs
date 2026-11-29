@@ -69,6 +69,14 @@ public class OfferCalculator : IOfferCalculator
                 result.ValidationErrors.Add($"Material {draftLine.MaterialId} was not found on line {draftLine.SortOrder}.");
             }
 
+            var uom = OfferUnitOfMeasure.Normalize(draftLine.Uom);
+            draftLine.Uom = uom;
+            if (!OfferUnitOfMeasure.IsAllowed(uom))
+            {
+                result.ValidationErrors.Add(
+                    $"Unit of measure {uom} was not found on line {draftLine.SortOrder}.");
+            }
+
             var calculatedLine = new CalculatedOfferLineDto
             {
                 Id = draftLine.Id,
@@ -78,6 +86,7 @@ public class OfferCalculator : IOfferCalculator
                 MaterialName = material?.Name ?? string.Empty,
                 Category = material?.Category ?? string.Empty,
                 RatePerKg = draftLine.RatePerKg,
+                Uom = uom,
                 ShowSpecifications = draftLine.ShowSpecifications,
                 CustomSpecifications = draftLine.CustomSpecifications
             };
@@ -113,7 +122,12 @@ public class OfferCalculator : IOfferCalculator
             }
 
             calculatedLine.QuantityKg = MoneyMath.Round3(calculatedLine.Packaging.Sum(p => p.RowWeightKg));
-            calculatedLine.Amount = MoneyMath.Round2(calculatedLine.QuantityKg * calculatedLine.RatePerKg);
+            calculatedLine.Quantity = OfferUnitOfMeasure.BilledQuantity(
+                calculatedLine.QuantityKg,
+                calculatedLine.Packaging.Sum(p => p.Packages),
+                uom);
+            draftLine.Quantity = calculatedLine.Quantity;
+            calculatedLine.Amount = MoneyMath.Round2(calculatedLine.Quantity * calculatedLine.RatePerKg);
             calculatedLine.PackagingText = BuildPackagingText(calculatedLine.Packaging, arabic: false);
             calculatedLine.PackagingTextAr = BuildPackagingText(calculatedLine.Packaging, arabic: true);
 
