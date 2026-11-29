@@ -130,8 +130,9 @@ public class OfferLineUomTests
 
         Assert.Equal("ton", line.GetProperty("uom").GetString());
         Assert.Equal(3.99m, line.GetProperty("quantity").GetDecimal());
-        Assert.Equal(3990m, line.GetProperty("quantityKg").GetDecimal());
-        Assert.Equal(399000m, line.GetProperty("amount").GetDecimal());
+        var item = Serialize(revised.Document!).GetProperty("items")[0];
+        Assert.Equal(3990m, item.GetProperty("quantityKg").GetDecimal());
+        Assert.Equal(399000m, item.GetProperty("amount").GetDecimal());
     }
 
     [Fact]

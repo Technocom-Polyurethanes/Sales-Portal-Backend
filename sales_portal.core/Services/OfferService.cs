@@ -908,12 +908,18 @@ public class OfferService : IOfferService
 
     private static OfferDraftLineDto MapLine(OfferLine line)
     {
+        var uom = OfferUnitOfMeasure.Normalize(line.Uom);
         return new OfferDraftLineDto
         {
             Id = line.Id,
             SortOrder = line.SortOrder,
             MaterialId = line.MaterialId,
             RatePerKg = line.RatePerKg,
+            Uom = uom,
+            Quantity = OfferUnitOfMeasure.BilledQuantity(
+                line.QuantityKg,
+                line.Packaging.Sum(packaging => packaging.Packages),
+                uom),
             DiscountPercent = line.DiscountPercent,
             ShowSpecifications = line.ShowSpecifications,
             CustomSpecifications = line.CustomSpecifications,
@@ -1013,6 +1019,8 @@ public class OfferService : IOfferService
                 MaterialName = calculatedLine.MaterialName,
                 Category = calculatedLine.Category,
                 RatePerKg = calculatedLine.RatePerKg,
+                // QuantityKg stays the weight; billed Quantity is derived from it, packaging and Uom on read.
+                Uom = OfferUnitOfMeasure.Normalize(calculatedLine.Uom),
                 DiscountPercent = 0m,
                 QuantityKg = calculatedLine.QuantityKg,
                 Amount = calculatedLine.Amount,
@@ -1134,7 +1142,23 @@ public class OfferService : IOfferService
 
         try
         {
-            return JsonSerializer.Deserialize<OfferDocumentDto>(snapshotJson, SnapshotJsonOptions);
+            var document = JsonSerializer.Deserialize<OfferDocumentDto>(snapshotJson, SnapshotJsonOptions);
+            if (document == null)
+            {
+                return null;
+            }
+
+            // Snapshots saved before UOM existed keep rendering in kg with quantity = weight.
+            foreach (var item in document.Items)
+            {
+                item.Uom = OfferUnitOfMeasure.Normalize(item.Uom);
+                if (item.Quantity == 0m)
+                {
+                    item.Quantity = item.QuantityKg;
+                }
+            }
+
+            return document;
         }
         catch (JsonException)
         {
