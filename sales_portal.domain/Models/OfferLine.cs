@@ -19,7 +19,9 @@ namespace sales_portal.domain.Models
         public string MaterialName { get; set; } = default!;
         public string Category { get; set; } = default!;
 
+        // Column name kept for compatibility: this is the rate per the selected UOM.
         public decimal RatePerKg { get; set; }
+        public string Uom { get; set; } = "kg";
         public decimal DiscountPercent { get; set; }
         public decimal QuantityKg { get; set; }                    // sum of packaging rows
         public decimal Amount { get; set; }                        // qty * rate * (1 - discount/100)

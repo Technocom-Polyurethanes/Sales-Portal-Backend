@@ -1015,6 +1015,14 @@ namespace sales_portal.infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
 
+                    b.Property<string>("Uom")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("kg")
+                        .HasColumnName("uom");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1028,7 +1036,10 @@ namespace sales_portal.infrastructure.Migrations
                     b.HasIndex("OfferId")
                         .HasDatabaseName("ix_offer_lines_offer_id");
 
-                    b.ToTable("offer_lines", (string)null);
+                    b.ToTable("offer_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_offer_lines_uom", "uom IN ('kg', 'ton', 'unit')");
+                        });
                 });
 
             modelBuilder.Entity("sales_portal.domain.Models.OfferLinePackaging", b =>
