@@ -135,11 +135,12 @@ public class LiveUpdateTests
 
         Task<IReadOnlyDictionary<string, (long, long, long)>> Read(CancellationToken _)
         {
-            Interlocked.Increment(ref reads);
             var current = new Dictionary<string, (long, long, long)>
             {
                 ["offers"] = (0, Interlocked.CompareExchange(ref version, 0, 0), 0)
             };
+            // Signal after the snapshot: waiters treat reads as a captured baseline.
+            Interlocked.Increment(ref reads);
             return Task.FromResult<IReadOnlyDictionary<string, (long, long, long)>>(current);
         }
 
