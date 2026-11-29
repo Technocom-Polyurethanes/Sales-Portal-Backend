@@ -9,7 +9,10 @@ public class DocumentLineItemDto
     public string MaterialName { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
     public decimal QuantityKg { get; set; }
+    // Name kept for compatibility: the rate is per the item's selected UOM.
     public decimal RatePerKg { get; set; }
+    public string Uom { get; set; } = "kg";
+    public decimal Quantity { get; set; }
     public decimal Amount { get; set; }
     public bool ShowSpecifications { get; set; }
     public string? CustomSpecifications { get; set; }

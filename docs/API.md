@@ -259,6 +259,28 @@ The response is the same `OfferDetailDto` shown above.
 and `rootOfferId`; the document metadata returns `validityDays` and `expiryDate`
 (`issueDate + validityDays`, `null` when 0).
 
+### Line units of measure
+
+Each draft line accepts `uom`: `kg` (default), `ton` or `unit`, case-insensitive. A
+missing or empty value means `kg`. Any other value is a validation error
+(`Unit of measure … was not found on line ….`). The material's own `uom` is not used
+for offer lines.
+
+`ratePerKg` keeps its field name but is now the rate for the selected UOM. The
+response also returns `quantity`, the billed quantity:
+
+| `uom` | `quantity` | rate | line `amount` |
+| --- | --- | --- | --- |
+| `kg` | `quantityKg` | per kg | `round2(quantity × ratePerKg)` |
+| `ton` | `round3(quantityKg / 1000)` | per ton | `round2(quantity × ratePerKg)` |
+| `unit` | total package count | per unit | `round2(quantity × ratePerKg)` |
+
+`quantityKg` remains the total weight in kilograms. Packaging text and the delivery
+schedule stay weight-based in kg for every UOM; discounts and taxes are unchanged.
+`uom` and `quantity` are also returned on calculated lines and document items.
+Snapshots saved before this field existed render as `uom: "kg"` and
+`quantity: quantityKg`, so old documents are unchanged.
+
 ### Versions
 
 Every version of an offer shares a `rootOfferId`, a stable id that does not change when
