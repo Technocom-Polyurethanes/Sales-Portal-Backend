@@ -22,10 +22,11 @@ namespace sales_portal.infrastructure.Migrations
                 nullable: false,
                 defaultValue: "kg");
 
-            migrationBuilder.AddCheckConstraint(
-                name: "ck_offer_lines_uom",
-                table: "offer_lines",
-                sql: "uom IN ('kg', 'ton', 'unit')");
+            // Add first without validating: validation scans the table without blocking writes.
+            migrationBuilder.Sql(
+                "ALTER TABLE offer_lines ADD CONSTRAINT ck_offer_lines_uom " +
+                "CHECK (uom IN ('kg', 'ton', 'unit')) NOT VALID;");
+            migrationBuilder.Sql("ALTER TABLE offer_lines VALIDATE CONSTRAINT ck_offer_lines_uom;");
         }
 
         /// <inheritdoc />
