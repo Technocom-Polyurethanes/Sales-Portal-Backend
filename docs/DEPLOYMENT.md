@@ -143,7 +143,7 @@ After merging this PR, the repository owner must set the following **by hand** (
 - `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, …
 - `ASPNETCORE_ENVIRONMENT=Production`
 - `Database__AutoMigrate=true` (first deploy / after migrations; **take a database backup immediately before the release**)
-- `BUILD_COMMIT` (short git SHA of the deployed build)
+- `BUILD_COMMIT` (optional; the published assembly already carries the build's git revision)
 - `BOOTSTRAP_ADMIN_USERNAME`
 - `BOOTSTRAP_ADMIN_PASSWORD` (≥ 12 chars)
 - `BOOTSTRAP_ADMIN_FULL_NAME`
