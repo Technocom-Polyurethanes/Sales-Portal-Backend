@@ -115,8 +115,6 @@ public class OfferDocumentBuilder : IOfferDocumentBuilder
                 Category = line.Category,
                 QuantityKg = line.QuantityKg,
                 RatePerKg = line.RatePerKg,
-                Uom = line.Uom,
-                Quantity = line.Quantity,
                 Amount = line.Amount,
                 ShowSpecifications = line.ShowSpecifications,
                 CustomSpecifications = line.CustomSpecifications,
