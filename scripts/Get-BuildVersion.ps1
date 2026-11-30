@@ -19,17 +19,25 @@ function Get-VersionFromEvent {
     Format-BuildVersion -PullRequest ([int]$event.pull_request.number) -Commits ([int]$event.pull_request.commits)
 }
 
-function Get-VersionFromMergeCommit {
+function Get-VersionFromMasterHistory {
     param([string]$Repository)
 
-    $subject = (& git -C $Repository log -1 '--pretty=%s')
+    # Direct pushes to master can sit on top of the last PR merge, so anchor on it rather than HEAD.
+    $merge = (& git -C $Repository rev-list --first-parent --merges -1 HEAD)
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($merge)) { return $null }
+
+    $subject = (& git -C $Repository log -1 '--pretty=%s' $merge)
     if ($LASTEXITCODE -ne 0 -or $subject -notmatch 'Merge pull request #(\d+)') { return $null }
 
     $pullRequest = [int]$Matches[1]
-    $countText = (& git -C $Repository rev-list --count 'HEAD^1..HEAD^2')
+    $countText = (& git -C $Repository rev-list --count "$merge^1..$merge^2")
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $pullRequestCommits = [int]$countText
+
+    $countText = (& git -C $Repository rev-list --count "$merge..HEAD")
     if ($LASTEXITCODE -ne 0) { return $null }
 
-    Format-BuildVersion -PullRequest $pullRequest -Commits ([int]($countText | Select-Object -First 1))
+    Format-BuildVersion -PullRequest $pullRequest -Commits ($pullRequestCommits + [int]$countText)
 }
 
 function Assert-Equal {
@@ -69,7 +77,11 @@ function Invoke-SelfTest {
         git checkout -q $base
         git merge -q --no-ff feature -m 'Merge pull request #30 from test/feature'
 
-        Assert-Equal '1.30.2' (Get-VersionFromMergeCommit $repository) 'merge'
+        Assert-Equal '1.30.2' (Get-VersionFromMasterHistory $repository) 'merge'
+
+        Add-Content -LiteralPath 'changes.txt' -Value 'direct'
+        git commit -qam 'direct master fix'
+        Assert-Equal '1.30.3' (Get-VersionFromMasterHistory $repository) 'direct push'
     }
     finally {
         Pop-Location
@@ -85,7 +97,7 @@ if ($SelfTest) {
 }
 
 $version = Get-VersionFromEvent $env:GITHUB_EVENT_PATH
-if (-not $version) { $version = Get-VersionFromMergeCommit (Get-Location).Path }
-if (-not $version) { throw 'Cannot derive version: expected a pull request event or a merge commit.' }
+if (-not $version) { $version = Get-VersionFromMasterHistory (Get-Location).Path }
+if (-not $version) { throw 'Cannot derive version: expected a pull request event or a PR merge commit on master.' }
 
 "version=$version"

@@ -941,8 +941,9 @@ The payload has `status` (`Healthy`, `Degraded` or `Unhealthy`), `checkedAt`, `v
 `realtime`, `audit`, `jobs`, `security` and `data`.
 
 - `version` equals `apiVersion`: the app/API version, formatted `1.<PR number>.<commits in PR>`
-  (for example `1.30.2`). CI derives it from the pull request event, or from the merge commit on
-  `master`, and builds it into the assembly; `BUILD_VERSION` can override it at runtime. `commit`
+  (for example `1.30.2`). CI derives it from the pull request event, or from the latest PR merge on
+  `master` plus any direct commits after it, and builds it into the assembly; `BUILD_VERSION` can override it at
+  runtime. `commit`
   is the deployed short git SHA (`App:Commit`, `BUILD_COMMIT` or `SOURCE_COMMIT`), falling back to
   the git revision embedded in the published assembly; `startedAt` is the process start time in UTC.
   is the deployed short git SHA (`BUILD_COMMIT`, otherwise `SOURCE_COMMIT`) or `null` when absent or
