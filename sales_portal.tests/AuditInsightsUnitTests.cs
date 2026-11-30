@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using sales_portal.api.Audit;
 using sales_portal.core.Audit;
 using sales_portal.core.DTOs;
+using sales_portal.core.Exceptions;
 using sales_portal.domain.Enums;
 using Xunit;
 
@@ -54,6 +55,39 @@ public class AuditInsightsUnitTests
         Assert.DoesNotContain("\r", entry.ActorUsername, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", entry.Details.Values, StringComparer.Ordinal);
         Assert.Equal("auth.login_failed", entry.Action);
+    }
+
+    [Fact]
+    public async Task Thrown_bad_password_is_audited_as_a_failed_sign_in()
+    {
+        var writer = new CapturingWriter();
+        var services = new ServiceCollection();
+        services.AddSingleton<IAuditWriter>(writer);
+
+        var method = typeof(AuditFixture).GetMethod(nameof(AuditFixture.Action))!;
+        var descriptor = new ControllerActionDescriptor { MethodInfo = method };
+        var http = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
+        var actionContext = new ActionContext(http, new RouteData(), descriptor, new ModelStateDictionary());
+        var arguments = new Dictionary<string, object?>
+        {
+            ["request"] = new LoginRequestDto { Username = "ada", Password = "wrong" }
+        };
+        var executing = new ActionExecutingContext(
+            actionContext, new List<IFilterMetadata>(), arguments, new AuditFixture());
+        var thrown = new UnauthorizedException("Invalid username or password.");
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() =>
+            new AuditActionFilter().OnActionExecutionAsync(
+                executing,
+                () => Task.FromException<ActionExecutedContext>(thrown)));
+
+        Assert.NotNull(writer.Entry);
+        Assert.Equal("auth.login_failed", writer.Entry!.Action);
+        Assert.Equal("failure", writer.Entry.Outcome);
+        Assert.Equal(StatusCodes.Status401Unauthorized, writer.Entry.StatusCode);
+        Assert.Equal("ada", writer.Entry.ActorUsername);
+        Assert.Null(writer.Entry.ActorUserId);
+        Assert.Equal("Failed sign-in attempt", writer.Entry.Description);
     }
 
     [Fact]
