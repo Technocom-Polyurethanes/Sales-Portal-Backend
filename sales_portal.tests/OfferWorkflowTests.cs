@@ -81,6 +81,8 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Issued", (await ReadJsonAsync(response)).GetProperty("status").GetString());
+
+        await AssertAuditDescriptionAsync(id, "Changed offer status to Issued");
     }
 
     [Fact]
@@ -380,6 +382,27 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
                 }
             }
         };
+    }
+
+    private async Task AssertAuditDescriptionAsync(Guid offerId, string expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (!timeout.IsCancellationRequested)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.AuditLogs.FirstOrDefaultAsync(
+                item => item.EntityId == offerId && item.Action == "offer.status_changed");
+            if (row is not null)
+            {
+                Assert.Equal(expected, row.Description);
+                return;
+            }
+
+            await Task.Delay(20);
+        }
+
+        Assert.Fail($"No status audit row was written for {offerId}.");
     }
 
     private static async Task<JsonElement> CreateAndReadAsync(HttpClient client, Dictionary<string, object?> payload)

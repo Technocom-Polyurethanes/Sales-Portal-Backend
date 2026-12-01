@@ -66,6 +66,27 @@ public class NotificationsController : ControllerBase
         return NoContent();
     }
 
+    [NoAudit("Personal inbox state, not a business change.")]
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId() is not Guid userId) return Unauthorized();
+
+        return await _notifications.DeleteAsync(userId, id, cancellationToken)
+            ? NoContent()
+            : NotFound();
+    }
+
+    [NoAudit("Personal inbox state, not a business change.")]
+    [HttpDelete("clear-all")]
+    public async Task<IActionResult> ClearAll(CancellationToken cancellationToken)
+    {
+        if (CurrentUserId() is not Guid userId) return Unauthorized();
+
+        await _notifications.ClearAllAsync(userId, cancellationToken);
+        return NoContent();
+    }
+
     private Guid? CurrentUserId()
     {
         var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);

@@ -926,6 +926,8 @@ accountants), not one per row.
 | `GET /api/notifications/unread-count` | `{ "unreadCount": n }` for the signed-in user only. |
 | `POST /api/notifications/{id}/read` | `204`. Returns `404` when the id is missing or belongs to another user, so ids cannot probe another inbox. |
 | `POST /api/notifications/read-all` | `204`; marks only the signed-in user's rows read. |
+| `DELETE /api/notifications/{id}` | `204` for the signed-in user's row; `404` when missing or belonging to another user. |
+| `DELETE /api/notifications/clear-all` | `204`; removes only the signed-in user's rows. |
 
 The browser reads the inbox on load and on every `ready` frame (reconnect), deduplicates by id, and
 shows the count from the same page snapshot as its rows. Deactivation, role change or deletion
