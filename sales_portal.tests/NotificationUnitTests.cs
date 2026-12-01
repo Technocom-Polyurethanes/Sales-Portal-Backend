@@ -122,9 +122,10 @@ public class NotificationUnitTests
     [Fact]
     public async Task Delete_and_clear_all_only_touch_the_recipient()
     {
+        var databaseName = $"notifications-{Guid.NewGuid()}";
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(options =>
-            options.UseInMemoryDatabase($"notifications-{Guid.NewGuid()}"));
+            options.UseInMemoryDatabase(databaseName));
         using var provider = services.BuildServiceProvider();
 
         var owner = Guid.NewGuid();
