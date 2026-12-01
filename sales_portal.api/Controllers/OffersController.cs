@@ -160,7 +160,11 @@ public class OffersController : ControllerBase
         }
 
         var offer = await _offerService.UpdateStatusAsync(id, request, userId.Value, cancellationToken);
-        if (offer is not null) _audit.SetEntity("offer", offer.Id, offer.Reference);
+        if (offer is not null)
+        {
+            _audit.SetEntity("offer", offer.Id, offer.Reference);
+            _audit.SetDescription($"Changed offer status to {request.Status}");
+        }
         return Ok(offer);
     }
 

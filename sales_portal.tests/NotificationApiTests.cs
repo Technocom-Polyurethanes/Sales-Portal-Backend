@@ -101,4 +101,60 @@ public class NotificationApiTests : IClassFixture<SalesPortalApiFactory>
         var finalUnread = await owner.GetFromJsonAsync<JsonElement>("/api/notifications/unread-count");
         Assert.Equal(0, finalUnread.GetProperty("unreadCount").GetInt32());
     }
+
+    [Fact]
+    public async Task Delete_and_clear_all_are_scoped_to_the_signed_in_user()
+    {
+        var ownerId = _factory.SeedUser(UserRole.Admin);
+        var otherId = _factory.SeedUser(UserRole.Sales);
+        var deleted = Guid.NewGuid();
+        var cleared = Guid.NewGuid();
+        var foreign = Guid.NewGuid();
+
+        Notification Row(Guid recipientUserId, Guid id) => new()
+        {
+            Id = id,
+            RecipientUserId = recipientUserId,
+            Type = NotificationTypes.OfferCreated,
+            ActorName = "Actor",
+            EntityType = "offer",
+            EntityLabel = "Loc/0001-2026/AA",
+            Meta = "{}",
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Notifications.AddRange(
+                Row(ownerId, deleted), Row(ownerId, cleared), Row(otherId, foreign));
+            await db.SaveChangesAsync();
+        }
+
+        using var owner = _factory.CreateAuthenticatedClient(ownerId);
+        using var other = _factory.CreateAuthenticatedClient(otherId, "Sales");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await other.DeleteAsync($"/api/notifications/{deleted}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await owner.DeleteAsync($"/api/notifications/{deleted}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.DeleteAsync($"/api/notifications/{deleted}")).StatusCode);
+
+        var ownerBeforeClear = await owner.GetFromJsonAsync<JsonElement>("/api/notifications");
+        Assert.Equal(1, ownerBeforeClear.GetProperty("totalCount").GetInt32());
+
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await owner.DeleteAsync("/api/notifications/clear-all")).StatusCode);
+
+        var ownerAfterClear = await owner.GetFromJsonAsync<JsonElement>("/api/notifications");
+        var otherAfterClear = await other.GetFromJsonAsync<JsonElement>("/api/notifications");
+        Assert.Equal(0, ownerAfterClear.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, otherAfterClear.GetProperty("totalCount").GetInt32());
+        Assert.Equal(foreign, otherAfterClear.GetProperty("items")[0].GetProperty("id").GetGuid());
+    }
 }

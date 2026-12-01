@@ -90,6 +90,32 @@ public sealed class NotificationService : INotificationService
         return unread.Count;
     }
 
+    public async Task<bool> DeleteAsync(
+        Guid userId,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var notification = await _db.Notifications
+            .FirstOrDefaultAsync(n => n.RecipientUserId == userId && n.Id == id, cancellationToken);
+        if (notification is null) return false;
+
+        _db.Notifications.Remove(notification);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<int> ClearAllAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var rows = await _db.Notifications
+            .Where(n => n.RecipientUserId == userId)
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0) return 0;
+
+        _db.Notifications.RemoveRange(rows);
+        await _db.SaveChangesAsync(cancellationToken);
+        return rows.Count;
+    }
+
     private static NotificationDto Map(Notification notification)
     {
         Dictionary<string, object?> meta;

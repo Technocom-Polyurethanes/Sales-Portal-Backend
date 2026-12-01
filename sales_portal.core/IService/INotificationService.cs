@@ -25,4 +25,9 @@ public interface INotificationService
     Task<bool> MarkReadAsync(Guid userId, Guid id, CancellationToken cancellationToken);
 
     Task<int> MarkAllReadAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>False when the id is missing or belongs to another user.</summary>
+    Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken cancellationToken);
+
+    Task<int> ClearAllAsync(Guid userId, CancellationToken cancellationToken);
 }

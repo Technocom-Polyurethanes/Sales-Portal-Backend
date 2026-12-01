@@ -120,6 +120,60 @@ public class NotificationUnitTests
     }
 
     [Fact]
+    public async Task Delete_and_clear_all_only_touch_the_recipient()
+    {
+        var databaseName = $"notifications-{Guid.NewGuid()}";
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options =>
+            options.UseInMemoryDatabase(databaseName));
+        using var provider = services.BuildServiceProvider();
+
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var third = Guid.NewGuid();
+        var foreign = Guid.NewGuid();
+
+        Notification Row(Guid recipientUserId, Guid id) => new()
+        {
+            Id = id,
+            RecipientUserId = recipientUserId,
+            Type = NotificationTypes.OfferCreated,
+            ActorName = "Actor",
+            EntityType = "offer",
+            EntityLabel = "Loc/0001-2026/AA",
+            Meta = "{}",
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Notifications.AddRange(
+                Row(owner, first), Row(owner, second), Row(owner, third), Row(other, foreign));
+            await db.SaveChangesAsync();
+        }
+
+        using (var scope = provider.CreateScope())
+        {
+            var service = new NotificationService(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+
+            Assert.True(await service.DeleteAsync(owner, first, CancellationToken.None));
+            Assert.False(await service.DeleteAsync(other, second, CancellationToken.None));
+            Assert.Equal(2, await service.ClearAllAsync(owner, CancellationToken.None));
+        }
+
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, await db.Notifications.CountAsync(n => n.RecipientUserId == owner));
+            Assert.Equal(1, await db.Notifications.CountAsync(n => n.RecipientUserId == other));
+            Assert.Contains(db.Notifications, n => n.Id == foreign);
+        }
+    }
+
+    [Fact]
     public async Task Broadcaster_closes_a_user_stream_on_revocation()
     {
         var broadcaster = new NotificationBroadcaster();
