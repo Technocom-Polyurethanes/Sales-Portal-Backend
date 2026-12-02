@@ -82,7 +82,7 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Issued", (await ReadJsonAsync(response)).GetProperty("status").GetString());
 
-        await AssertAuditDescriptionAsync(id, "Changed offer status to Issued");
+        await AssertAuditDescriptionAsync(id, "Changed offer status from Draft to Issued");
     }
 
     [Fact]

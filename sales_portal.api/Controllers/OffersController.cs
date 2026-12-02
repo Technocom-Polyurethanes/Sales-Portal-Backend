@@ -159,11 +159,22 @@ public class OffersController : ControllerBase
             return Unauthorized();
         }
 
+        // Fetch current offer to get the previous status for audit description
+        var currentOffer = await _offerService.GetByIdAsync(id, cancellationToken);
+        var previousStatus = currentOffer?.Status;
+
         var offer = await _offerService.UpdateStatusAsync(id, request, userId.Value, cancellationToken);
         if (offer is not null)
         {
             _audit.SetEntity("offer", offer.Id, offer.Reference);
-            _audit.SetDescription($"Changed offer status to {request.Status}");
+            if (previousStatus.HasValue && previousStatus.Value != request.Status)
+            {
+                _audit.SetDescription($"Changed offer status from {previousStatus.Value} to {request.Status}");
+            }
+            else
+            {
+                _audit.SetDescription($"Changed offer status to {request.Status}");
+            }
         }
         return Ok(offer);
     }
