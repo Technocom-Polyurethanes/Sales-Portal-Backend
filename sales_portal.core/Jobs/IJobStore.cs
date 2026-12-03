@@ -1,0 +1,89 @@
+using sales_portal.domain.Models;
+
+namespace sales_portal.core.Jobs;
+
+/// <summary>The current queue, for the admin status screen.</summary>
+public sealed record JobQueueCounts(
+    int Queued,
+    int Running,
+    int Retrying,
+    int Failed,
+    int Succeeded);
+
+/// <summary>
+/// The durable store behind the queue. Claiming and every terminal transition are single
+/// statements so two API instances can never run the same job at the same time.
+/// </summary>
+public interface IJobStore
+{
+    Task<BackgroundJob> EnqueueAsync(
+        string type,
+        string payload,
+        Guid userId,
+        string? idempotencyKey,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<BackgroundJob>> ListMineAsync(
+        Guid userId,
+        int limit,
+        CancellationToken cancellationToken);
+
+    Task<BackgroundJob?> GetMineAsync(
+        Guid id,
+        Guid userId,
+        CancellationToken cancellationToken);
+
+    Task<bool> RequestCancelAsync(Guid id, Guid userId, CancellationToken cancellationToken);
+
+    Task<BackgroundJob?> RetryAsync(Guid id, Guid userId, CancellationToken cancellationToken);
+
+    Task<BackgroundJob?> ClaimNextAsync(
+        string workerId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    Task<bool> HeartbeatAsync(
+        Guid id,
+        string workerId,
+        DateTimeOffset now,
+        TimeSpan lease,
+        int? progressPercent,
+        string? progressMessage,
+        CancellationToken cancellationToken);
+
+    Task<bool> IsCancelRequestedAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Moves a running job to a terminal state and stores its owner notification in the same transaction.</summary>
+    Task<IReadOnlyList<Notification>> CompleteAsync(
+        Guid id,
+        string workerId,
+        string status,
+        string? resultJson,
+        string? errorCode,
+        string? errorMessage,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    Task<bool> ScheduleRetryAsync(
+        Guid id,
+        string workerId,
+        DateTimeOffset nextAttemptAt,
+        string? errorCode,
+        string? errorMessage,
+        CancellationToken cancellationToken);
+
+    /// <summary>Releases a job this instance was running when it shut down, so another instance can take it.</summary>
+    Task ReleaseAsync(
+        Guid id,
+        string workerId,
+        string errorCode,
+        string errorMessage,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    Task<int> RecoverAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<int> PurgeAsync(DateTimeOffset before, int batchSize, CancellationToken cancellationToken);
+
+    Task<JobQueueCounts> CountsAsync(CancellationToken cancellationToken);
+}

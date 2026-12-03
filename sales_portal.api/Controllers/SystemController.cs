@@ -12,6 +12,7 @@ using sales_portal.api.Middleware;
 using sales_portal.api.Notifications;
 using sales_portal.core.Audit;
 using sales_portal.core.DTOs;
+using sales_portal.core.Jobs;
 using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.infrastructure.Contexts;
@@ -32,7 +33,8 @@ public class SystemController(
     IAuditStatus auditStatus,
     QueuedNotificationPublisher notificationPublisher,
     IChangeBroadcaster changeBroadcaster,
-    INotificationBroadcaster notificationBroadcaster) : ControllerBase
+    INotificationBroadcaster notificationBroadcaster,
+    IJobService jobService) : ControllerBase
 {
     [HttpGet("status")]
     public async Task<ActionResult<SystemStatusDto>> Status(CancellationToken cancellationToken)
@@ -74,6 +76,7 @@ public class SystemController(
         };
         var security = await ReadSecurityAsync(cancellationToken);
         var data = await ReadDataAsync(security, cancellationToken);
+        var queue = await jobService.CountsAsync(cancellationToken);
 
         var overall = !databaseUp
             ? "Unhealthy"
@@ -102,6 +105,14 @@ public class SystemController(
             },
             Audit = audit,
             Jobs = Jobs(audit, auditStatus),
+            Queue = new SystemQueueStatusDto
+            {
+                Queued = queue.Queued,
+                Running = queue.Running,
+                Retrying = queue.Retrying,
+                Failed = queue.Failed,
+                Succeeded = queue.Succeeded
+            },
             Security = security,
             Data = data
         });

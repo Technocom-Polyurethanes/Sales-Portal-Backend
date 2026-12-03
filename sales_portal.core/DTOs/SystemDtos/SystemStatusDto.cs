@@ -15,6 +15,7 @@ public class SystemStatusDto
     public SystemRealtimeStatusDto Realtime { get; set; } = new();
     public SystemAuditStatusDto Audit { get; set; } = new();
     public List<SystemJobDto> Jobs { get; set; } = [];
+    public SystemQueueStatusDto Queue { get; set; } = new();
     public SystemSecurityStatusDto Security { get; set; } = new();
     public SystemDataStatusDto Data { get; set; } = new();
 }
@@ -68,6 +69,15 @@ public class SystemJobDto
     public long? DurationMs { get; set; }
     public string? Result { get; set; }
     public DateTimeOffset? NextRunAt { get; set; }
+}
+
+public class SystemQueueStatusDto
+{
+    public int Queued { get; set; }
+    public int Running { get; set; }
+    public int Retrying { get; set; }
+    public int Failed { get; set; }
+    public int Succeeded { get; set; }
 }
 
 public class SystemSecurityStatusDto

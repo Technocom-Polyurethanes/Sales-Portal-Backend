@@ -12,7 +12,8 @@ public static class JobErrorCodes
     public const string Forbidden = "forbidden";
     public const string ImportConflict = "import_conflict";
     public const string Cancelled = "cancelled";
+    public const string NotFound = "not_found";
 
     public static bool IsRetryable(string? code) =>
-        code is not (Validation or PayloadTooLarge or Forbidden);
+        code is not (Validation or PayloadTooLarge or Forbidden or ImportConflict or Cancelled or NotFound);
 }
