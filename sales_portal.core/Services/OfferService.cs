@@ -330,11 +330,27 @@ public class OfferService : IOfferService
     public async Task<OfferDetailDto> CreateAsync(
         OfferDraftDto draft,
         Guid currentUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? idempotencyKey = null)
     {
         if (draft.OfferType == null)
         {
             throw new ValidationException("Offer type is required.");
+        }
+
+        var key = ScopeIdempotencyKey(currentUserId, idempotencyKey);
+        if (key is not null)
+        {
+            var existingId = await _offers.GetAll()
+                .AsNoTracking()
+                .Where(offer => offer.IdempotencyKey == key)
+                .Select(offer => (Guid?)offer.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (existingId is { } id)
+            {
+                return await GetByIdAsync(id, cancellationToken)
+                    ?? throw new NotFoundException("Offer was not found after creation.");
+            }
         }
 
         // The reference is always generated here and a client value is ignored. A new
@@ -394,6 +410,7 @@ public class OfferService : IOfferService
 
         var offer = new Offer();
         ApplyCalculatedOffer(offer, calculation, creatorUserId, currentUserId);
+        offer.IdempotencyKey = key;
         await _offers.AddAsync(offer);
         await MarkNewChildrenAsAddedAsync(offer);
 
@@ -406,6 +423,20 @@ public class OfferService : IOfferService
         catch (DbUpdateException)
         {
             await transaction.RollbackAsync(cancellationToken);
+            if (key is not null)
+            {
+                _offers.ClearTracking();
+                var existingId = await _offers.GetAll()
+                    .AsNoTracking()
+                    .Where(existing => existing.IdempotencyKey == key)
+                    .Select(existing => (Guid?)existing.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (existingId is { } id)
+                {
+                    return await GetByIdAsync(id, cancellationToken)
+                        ?? throw new NotFoundException("Offer was not found after creation.");
+                }
+            }
             throw new ConflictException("An offer with this reference and version already exists.");
         }
 
@@ -511,8 +542,24 @@ public class OfferService : IOfferService
     public async Task<OfferDetailDto> ReviseAsync(
         Guid id,
         Guid currentUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? idempotencyKey = null)
     {
+        var key = ScopeIdempotencyKey(currentUserId, idempotencyKey);
+        if (key is not null)
+        {
+            var existingId = await _offers.GetAll()
+                .AsNoTracking()
+                .Where(offer => offer.IdempotencyKey == key)
+                .Select(offer => (Guid?)offer.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (existingId is { } existing)
+            {
+                return await GetByIdAsync(existing, cancellationToken)
+                    ?? throw new NotFoundException("Offer was not found after revision.");
+            }
+        }
+
         var source = await FullOfferQuery()
             .AsNoTracking()
             .FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
@@ -545,6 +592,7 @@ public class OfferService : IOfferService
         // creation date is exposed separately as RootCreatedAt.
         var revisedOffer = new Offer();
         ApplyCalculatedOffer(revisedOffer, calculation, source.CreatedByUserId, currentUserId);
+        revisedOffer.IdempotencyKey = key;
         await _offers.AddAsync(revisedOffer);
         await MarkNewChildrenAsAddedAsync(revisedOffer);
 
@@ -557,6 +605,20 @@ public class OfferService : IOfferService
         catch (DbUpdateException)
         {
             await transaction.RollbackAsync(cancellationToken);
+            if (key is not null)
+            {
+                _offers.ClearTracking();
+                var existingId = await _offers.GetAll()
+                    .AsNoTracking()
+                    .Where(existing => existing.IdempotencyKey == key)
+                    .Select(existing => (Guid?)existing.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (existingId is { } existing)
+                {
+                    return await GetByIdAsync(existing, cancellationToken)
+                        ?? throw new NotFoundException("Offer was not found after revision.");
+                }
+            }
             throw new ConflictException("A new revision could not be created.");
         }
 
@@ -1164,6 +1226,21 @@ public class OfferService : IOfferService
         {
             return null;
         }
+    }
+
+    private static string? ScopeIdempotencyKey(Guid userId, string? key)
+    {
+        var trimmed = key?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+
+        // Scoping by owner prevents one user's key from returning another user's offer.
+        var scoped = $"{userId:N}:{trimmed}";
+        if (scoped.Length > 200)
+        {
+            throw new ValidationException("Idempotency-Key is too long.");
+        }
+
+        return scoped;
     }
 
     private static JsonSerializerOptions CreateSnapshotJsonOptions()
