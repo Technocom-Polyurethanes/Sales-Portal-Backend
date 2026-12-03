@@ -16,7 +16,7 @@ public sealed class ImportCommitJobHandler(IImportService imports) : IJobHandler
 {
     public string Type => JobTypes.ImportCommit;
 
-    public async Task ExecuteAsync(
+    public async Task<object?> ExecuteAsync(
         BackgroundJob job,
         IJobProgress progress,
         CancellationToken cancellationToken)
@@ -30,7 +30,8 @@ public sealed class ImportCommitJobHandler(IImportService imports) : IJobHandler
         }
 
         await progress.ReportAsync(5, "Starting the import.", cancellationToken);
-        await imports.CommitCoreAsync(payload.ImportId, cancellationToken);
+        var result = await imports.CommitCoreAsync(payload.ImportId, cancellationToken);
         await progress.ReportAsync(95, "Finishing the import.", cancellationToken);
+        return result;
     }
 }

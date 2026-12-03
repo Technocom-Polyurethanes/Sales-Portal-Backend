@@ -7,7 +7,8 @@ public interface IJobHandler
 {
     string Type { get; }
 
-    Task ExecuteAsync(
+    /// <summary>Runs the job and returns the result the caller will see (or null).</summary>
+    Task<object?> ExecuteAsync(
         BackgroundJob job,
         IJobProgress progress,
         CancellationToken cancellationToken);

@@ -115,7 +115,7 @@ public sealed class BackgroundJobWorker : BackgroundService
         try
         {
             var progress = new StoreJobProgress(_scopes, job.Id, workerId, _options);
-            await handler.ExecuteAsync(job, progress, cancelSource.Token);
+            var result = await handler.ExecuteAsync(job, progress, cancelSource.Token);
             await StopMonitorAsync(monitorStop, monitor);
 
             var cancelled = await WithStoreAsync(store =>
@@ -127,7 +127,7 @@ public sealed class BackgroundJobWorker : BackgroundService
                 return;
             }
 
-            await CompleteAsync(job, workerId, JobStatuses.Succeeded, null, null);
+            await CompleteAsync(job, workerId, JobStatuses.Succeeded, null, null, result);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -184,7 +184,8 @@ public sealed class BackgroundJobWorker : BackgroundService
         string workerId,
         string status,
         string? errorCode,
-        string? errorMessage)
+        string? errorMessage,
+        object? result = null)
     {
         try
         {
@@ -192,7 +193,9 @@ public sealed class BackgroundJobWorker : BackgroundService
                 job.Id,
                 workerId,
                 status,
-                status == JobStatuses.Succeeded ? ResultJson(job) : null,
+                status == JobStatuses.Succeeded && result is not null
+                    ? JsonSerializer.Serialize(result)
+                    : null,
                 errorCode,
                 errorMessage,
                 DateTimeOffset.UtcNow,
@@ -203,27 +206,6 @@ public sealed class BackgroundJobWorker : BackgroundService
         catch (Exception exception)
         {
             _logger.LogError(exception, "Could not store the terminal state of job {JobId}.", job.Id);
-        }
-    }
-
-    private static string? ResultJson(BackgroundJob job) =>
-        JsonSerializer.Serialize(new
-        {
-            jobId = job.Id,
-            jobType = job.Type,
-            payload = TryParse(job.Payload)
-        });
-
-    private static JsonElement? TryParse(string json)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
         }
     }
 
