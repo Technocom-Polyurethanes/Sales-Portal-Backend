@@ -200,7 +200,7 @@ public sealed class BackgroundJobStore : IJobStore
         var wasClosed = connection.State != ConnectionState.Open;
         if (wasClosed) await connection.OpenAsync(cancellationToken);
 
-        Guid id;
+        Guid? claimedId;
         try
         {
             await using var command = new NpgsqlCommand(
@@ -233,12 +233,15 @@ public sealed class BackgroundJobStore : IJobStore
             command.Parameters.AddWithValue("worker", workerId);
             command.Parameters.AddWithValue("now", now);
             command.Parameters.AddWithValue("lease", now.AddSeconds(_options.LeaseSeconds));
-            id = (Guid)(await command.ExecuteScalarAsync(cancellationToken))!;
+            // An empty queue matches no row, so RETURNING yields no value and the scalar is null.
+            claimedId = await command.ExecuteScalarAsync(cancellationToken) as Guid?;
         }
         finally
         {
             if (wasClosed) await connection.CloseAsync();
         }
+
+        if (claimedId is not { } id) return null;
 
         return await _db.BackgroundJobs
             .AsNoTracking()
