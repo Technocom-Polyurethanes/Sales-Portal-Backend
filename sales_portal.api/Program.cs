@@ -8,18 +8,22 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using sales_portal.api.Audit;
 using sales_portal.api.Authorization;
+using sales_portal.api.Jobs;
 using sales_portal.api.Middleware;
 using sales_portal.api.Notifications;
 using sales_portal.core.Caching;
 using sales_portal.core.Audit;
 using sales_portal.core.Configuration;
 using sales_portal.core.IService;
+using sales_portal.core.Jobs;
+using sales_portal.core.Jobs.Handlers;
 using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.core.Services;
 using sales_portal.domain.Interfaces;
 using sales_portal.infrastructure;
 using sales_portal.infrastructure.Contexts;
+using sales_portal.infrastructure.Jobs;
 
 Env.TraversePath().Load();
 
@@ -87,6 +91,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<IChangeBroadcaster, ChangeBroadcaster>();
 builder.Services.AddSingleton<IReferenceDataCache, ReferenceDataCache>();
 builder.Services.AddSingleton<INotificationBroadcaster, NotificationBroadcaster>();
+builder.Services.AddSingleton<NotificationAnnouncer>();
 builder.Services.AddSingleton<LatencyHistory>();
 builder.Services.AddSingleton<NotificationPublisher>();
 builder.Services.AddSingleton<QueuedNotificationPublisher>();
@@ -121,6 +126,18 @@ builder.Services.AddScoped<IOfferDocumentBuilder, OfferDocumentBuilder>();
 builder.Services.AddScoped<IOfferService, OfferService>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<IUserService, UserService>();
+
+// Durable background jobs: Postgres is the queue, one recovery loop and a bounded worker pool.
+builder.Services
+    .AddOptions<JobOptions>()
+    .Bind(builder.Configuration.GetSection(JobOptions.SectionName));
+builder.Services.AddScoped<IJobStore, BackgroundJobStore>();
+builder.Services.AddScoped<IJobService, JobService>();
+builder.Services.AddScoped<IJobHandler, ImportCommitJobHandler>();
+builder.Services.AddScoped<IJobHandler, sales_portal.infrastructure.Jobs.Handlers.AuditExportJobHandler>();
+builder.Services.AddScoped<JobHandlerRegistry>();
+builder.Services.AddHostedService<BackgroundJobWorker>();
+builder.Services.AddHostedService<JobRetentionService>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(

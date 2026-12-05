@@ -16,6 +16,14 @@ public interface IImportService
 
     Task<ImportCommitResultDto> CommitAsync(Guid importId, CancellationToken cancellationToken);
 
+    Task<ImportCommitResultDto> CommitAsync(Guid importId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Queues the commit as a durable job and returns the job handle.</summary>
+    Task<JobAcceptedDto> QueueCommitAsync(Guid importId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The whole commit in one transaction. A crash mid-way rolls back and the job restarts from zero.</summary>
+    Task<ImportCommitResultDto> CommitCoreAsync(Guid importId, CancellationToken cancellationToken);
+
     Task<PaginatedResultDto<ImportHistoryItemDto>> GetHistoryAsync(
         int page,
         int pageSize,

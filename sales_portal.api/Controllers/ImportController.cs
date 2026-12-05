@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using sales_portal.api.Authorization;
 using sales_portal.core.Audit;
+using sales_portal.core.Configuration;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
@@ -15,10 +17,12 @@ namespace sales_portal.api.Controllers;
 public class ImportController : ControllerBase
 {
     private readonly IImportService _importService;
+    private readonly JobOptions _jobs;
 
-    public ImportController(IImportService importService)
+    public ImportController(IImportService importService, IOptions<JobOptions> jobs)
     {
         _importService = importService;
+        _jobs = jobs.Value;
     }
 
     [HttpGet("templates/{type}")]
@@ -55,11 +59,20 @@ public class ImportController : ControllerBase
 
     [Audit(AuditActions.ImportCommitted)]
     [HttpPost("{importId:guid}/commit")]
-    public async Task<ActionResult<ImportCommitResultDto>> Commit(
+    public async Task<ActionResult> Commit(
         Guid importId,
+        [FromQuery(Name = "async")] bool? queue,
         CancellationToken cancellationToken)
     {
-        return Ok(await _importService.CommitAsync(importId, cancellationToken));
+        var userId = CurrentUserId()
+            ?? throw new ValidationException("The request has no user.");
+
+        if (queue == true || _jobs.QueueImportCommit)
+        {
+            return Accepted(await _importService.QueueCommitAsync(importId, userId, cancellationToken));
+        }
+
+        return Ok(await _importService.CommitAsync(importId, userId, cancellationToken));
     }
 
     [HttpGet("history")]

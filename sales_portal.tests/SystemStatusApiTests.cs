@@ -44,7 +44,7 @@ public sealed class SystemStatusApiTests : IDisposable
 
     [Theory]
     [InlineData("disconnected", false, false, "Degraded", true)]
-    [InlineData("connected", false, true, "Healthy", false)]
+    [InlineData("connected", false, true, "Degraded", false)]
     [InlineData("disabled", true, false, "Degraded", false)]
     public async Task Admin_gets_database_and_live_listener_details(
         string liveState,

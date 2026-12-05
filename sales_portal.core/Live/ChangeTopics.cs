@@ -27,6 +27,9 @@ public static class ChangeTopics
     /// <summary>The admin audit log.</summary>
     public const string Audit = "audit";
 
+    /// <summary>The current user's durable background jobs.</summary>
+    public const string Jobs = "jobs";
+
     /// <summary>The tables whose direct database writes are announced to browsers.</summary>
     public static IReadOnlyCollection<string> MappedTables { get; } =
     [
@@ -44,7 +47,8 @@ public static class ChangeTopics
         "offer_delivery_batches",
         "offer_delivery_allocations",
         "import_batches",
-        "audit_logs"
+        "audit_logs",
+        "background_jobs"
     ];
 
     private static readonly IReadOnlyDictionary<string, (string[] Regions, string[] Topics)> TableMap =
@@ -64,7 +68,8 @@ public static class ChangeTopics
             ["offer_delivery_batches"] = Map([CacheRegions.Offers]),
             ["offer_delivery_allocations"] = Map([CacheRegions.Offers]),
             ["import_batches"] = Map([], Imports),
-            ["audit_logs"] = Map([], Audit)
+            ["audit_logs"] = Map([], Audit),
+            ["background_jobs"] = Map([], Jobs)
         };
 
     /// <summary>

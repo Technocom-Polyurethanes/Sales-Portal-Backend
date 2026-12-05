@@ -12,6 +12,7 @@ using sales_portal.api.Middleware;
 using sales_portal.api.Notifications;
 using sales_portal.core.Audit;
 using sales_portal.core.DTOs;
+using sales_portal.core.Jobs;
 using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.infrastructure.Contexts;
@@ -32,7 +33,8 @@ public class SystemController(
     IAuditStatus auditStatus,
     QueuedNotificationPublisher notificationPublisher,
     IChangeBroadcaster changeBroadcaster,
-    INotificationBroadcaster notificationBroadcaster) : ControllerBase
+    INotificationBroadcaster notificationBroadcaster,
+    IJobService jobService) : ControllerBase
 {
     [HttpGet("status")]
     public async Task<ActionResult<SystemStatusDto>> Status(CancellationToken cancellationToken)
@@ -74,10 +76,15 @@ public class SystemController(
         };
         var security = await ReadSecurityAsync(cancellationToken);
         var data = await ReadDataAsync(security, cancellationToken);
+        var queue = await jobService.CountsAsync(cancellationToken);
+        var oldestQueuedAge = await jobService.GetOldestQueuedAgeAsync(cancellationToken);
+        var lastWorkerHeartbeat = await jobService.GetLastWorkerHeartbeatAsync(cancellationToken);
+        var workerDegraded = lastWorkerHeartbeat is null
+            || DateTimeOffset.UtcNow - lastWorkerHeartbeat.Value > TimeSpan.FromMinutes(5);
 
         var overall = !databaseUp
             ? "Unhealthy"
-            : live.Disabled || listeners.State != "connected" ? "Degraded" : "Healthy";
+            : live.Disabled || listeners.State != "connected" || workerDegraded ? "Degraded" : "Healthy";
 
         var apiVersion = ApiVersion();
         return Ok(new SystemStatusDto
@@ -102,6 +109,19 @@ public class SystemController(
             },
             Audit = audit,
             Jobs = Jobs(audit, auditStatus),
+            Queue = new SystemQueueStatusDto
+            {
+                Queued = queue.Queued,
+                Running = queue.Running,
+                Retrying = queue.Retrying,
+                Failed = queue.Failed,
+                Succeeded = queue.Succeeded,
+                OldestQueuedAgeSeconds = oldestQueuedAge?.TotalSeconds > 0
+                    ? (long)oldestQueuedAge.Value.TotalSeconds
+                    : null,
+                LastWorkerHeartbeatAt = lastWorkerHeartbeat,
+                WorkerDegraded = workerDegraded
+            },
             Security = security,
             Data = data
         });

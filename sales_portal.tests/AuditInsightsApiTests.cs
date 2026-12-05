@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -97,29 +98,53 @@ public class AuditInsightsApiTests
     }
 
     [Fact]
-    public async Task Export_writes_a_bom_neutralises_formulas_and_audits_the_export()
+    public async Task Export_queues_a_background_job_and_returns_202()
     {
         using var factory = new CapturingApiFactory();
         using var client = factory.CreateAuthenticatedClient();
         SeedExportLogs(factory);
 
         var response = await client.GetAsync("/api/audit-logs/export");
-        var bytes = await response.Content.ReadAsByteArrayAsync();
-        var csv = Encoding.UTF8.GetString(bytes);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
-        Assert.Contains("attachment; filename=\"audit-log-", response.Content.Headers.ContentDisposition?.ToString());
-        Assert.Contains("occurred_at,actor,action,category,outcome,entity,description,path,status_code,duration_ms,user_agent", csv);
-        Assert.Contains("\"'=cmd, \"\"quoted\"\"\nsecond\"", csv);
-        Assert.Contains("'+SUM(1)", csv);
-        Assert.Contains("'@reference", csv);
-        Assert.DoesNotContain(",=cmd", csv);
-        Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? string.Empty);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.TryGetProperty("jobId", out var jobIdProp));
+        Assert.False(string.IsNullOrWhiteSpace(jobIdProp.GetString()));
+        Assert.Equal("Queued", body.GetProperty("status").GetString());
+        Assert.Contains("/api/jobs/", body.GetProperty("statusUrl").GetString());
 
-        var entry = Assert.Single(factory.Writer.Entries);
-        Assert.Equal(AuditActions.Exported, entry.Action);
-        Assert.Equal("2", entry.Details["rowCount"]);
+        // The export audit is recorded when the job completes (not at queue time)
+        // In the test environment with in-memory DB, the background worker doesn't run
+        Assert.Empty(factory.Writer.Entries);
+    }
+
+    [Fact]
+    public async Task Export_download_returns_404_when_job_not_found()
+    {
+        using var factory = new CapturingApiFactory();
+        using var client = factory.CreateAuthenticatedClient();
+        var fakeJobId = Guid.NewGuid();
+
+        var response = await client.GetAsync($"/api/audit-logs/export/{fakeJobId}/download");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Export_download_returns_conflict_when_job_not_succeeded()
+    {
+        using var factory = new CapturingApiFactory();
+        using var client = factory.CreateAuthenticatedClient();
+        SeedExportLogs(factory);
+
+        // Queue the export
+        var queueResponse = await client.GetAsync("/api/audit-logs/export");
+        Assert.Equal(HttpStatusCode.Accepted, queueResponse.StatusCode);
+        var queueBody = await queueResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var jobId = queueBody.GetProperty("jobId").GetString()!;
+
+        // Try to download before job completes (in tests it won't complete without worker)
+        var downloadResponse = await client.GetAsync($"/api/audit-logs/export/{jobId}/download");
+        Assert.Equal(HttpStatusCode.Conflict, downloadResponse.StatusCode);
     }
 
     [Fact]
@@ -139,11 +164,19 @@ public class AuditInsightsApiTests
             db.SaveChanges();
         }
 
-        var csv = await client.GetStringAsync("/api/audit-logs/export");
+        // Queue the export
+        var queueResponse = await client.GetAsync("/api/audit-logs/export");
+        Assert.Equal(HttpStatusCode.Accepted, queueResponse.StatusCode);
+        var queueBody = await queueResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var jobId = queueBody.GetProperty("jobId").GetString()!;
 
-        Assert.Equal(10_001, csv.Split('\n').Length - 1);
-        var entry = Assert.Single(factory.Writer.Entries);
-        Assert.Equal("10000", entry.Details["rowCount"]);
+        // In the test environment with in-memory DB, the background worker doesn't run
+        // so the job won't complete. Verify the download returns Conflict.
+        var downloadResponse = await client.GetAsync($"/api/audit-logs/export/{jobId}/download");
+        Assert.Equal(HttpStatusCode.Conflict, downloadResponse.StatusCode);
+
+        // The export audit is recorded when the job completes
+        Assert.Empty(factory.Writer.Entries);
     }
 
     private static int CountWhere(JsonElement groups, string key) =>

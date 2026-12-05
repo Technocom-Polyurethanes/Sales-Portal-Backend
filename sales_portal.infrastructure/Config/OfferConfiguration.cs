@@ -36,6 +36,12 @@ public class OfferConfiguration : IEntityTypeConfiguration<Offer>
 
         builder.HasIndex(o => o.Reference);
 
+        builder.Property(o => o.IdempotencyKey).HasMaxLength(200);
+        builder.HasIndex(o => o.IdempotencyKey)
+            .IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL")
+            .HasDatabaseName("ux_offers_idempotency");
+
         // Columns the offer list filters and sorts by.
         builder.HasIndex(o => o.Status);
         builder.HasIndex(o => o.UpdatedAt);
