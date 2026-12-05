@@ -442,6 +442,18 @@ Create/update request:
 
 Arabic values are optional. Existing English fields keep their previous meaning.
 
+### `GET /api/customers/next-code` and `GET /api/materials/next-code`
+
+Return the next numeric code for a new customer or material:
+
+```json
+{ "code": "100010" }
+```
+
+The code is the highest existing numeric code plus one, starting at `100001`; non-numeric
+codes are ignored. The client still sends the code on create, and the server rejects a
+duplicate with `409`.
+
 ## Banks
 
 ### `GET /api/banks`

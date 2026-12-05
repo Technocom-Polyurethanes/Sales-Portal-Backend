@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using sales_portal.core.Caching;
+using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
@@ -267,6 +268,16 @@ public class CustomerService : ICustomerService
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
         return customer == null ? null : MapDetail(customer);
+    }
+
+    public async Task<NextCodeDto> GetNextCodeAsync(CancellationToken cancellationToken)
+    {
+        var codes = await _customers.GetAll()
+            .AsNoTracking()
+            .Select(c => c.CustomerCode)
+            .ToListAsync(cancellationToken);
+
+        return new NextCodeDto { Code = CodeSequence.Next(codes).ToString() };
     }
 
     public async Task<CustomerDetailDto> CreateAsync(

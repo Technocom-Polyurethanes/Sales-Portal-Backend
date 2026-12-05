@@ -58,6 +58,12 @@ public class CustomersController : ControllerBase
         return Ok(await _customerService.LookupAsync(query, cancellationToken));
     }
 
+    [HttpGet("next-code")]
+    public async Task<ActionResult<NextCodeDto>> GetNextCode(CancellationToken cancellationToken)
+    {
+        return Ok(await _customerService.GetNextCodeAsync(cancellationToken));
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<CustomerDetailDto>> GetCustomer(
         Guid id,
