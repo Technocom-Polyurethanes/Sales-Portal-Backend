@@ -134,6 +134,7 @@ builder.Services
 builder.Services.AddScoped<IJobStore, BackgroundJobStore>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IJobHandler, ImportCommitJobHandler>();
+builder.Services.AddScoped<IJobHandler, sales_portal.infrastructure.Jobs.Handlers.AuditExportJobHandler>();
 builder.Services.AddScoped<JobHandlerRegistry>();
 builder.Services.AddHostedService<BackgroundJobWorker>();
 builder.Services.AddHostedService<JobRetentionService>();

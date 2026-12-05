@@ -78,6 +78,9 @@ public class SystemQueueStatusDto
     public int Retrying { get; set; }
     public int Failed { get; set; }
     public int Succeeded { get; set; }
+    public long? OldestQueuedAgeSeconds { get; set; }
+    public DateTimeOffset? LastWorkerHeartbeatAt { get; set; }
+    public bool WorkerDegraded { get; set; }
 }
 
 public class SystemSecurityStatusDto

@@ -39,6 +39,8 @@ public interface IJobStore
         Guid userId,
         CancellationToken cancellationToken);
 
+    Task<BackgroundJob?> GetAsync(Guid id, CancellationToken cancellationToken);
+
     Task<bool> RequestCancelAsync(Guid id, Guid userId, CancellationToken cancellationToken);
 
     Task<BackgroundJob?> RetryAsync(Guid id, Guid userId, CancellationToken cancellationToken);
@@ -87,9 +89,25 @@ public interface IJobStore
         DateTimeOffset now,
         CancellationToken cancellationToken);
 
+    /// <summary>Gracefully releases a running job during shutdown: marks it Retrying with an immediate
+    /// next attempt so the next worker picks it up without waiting for lease expiry.</summary>
+    Task ReleaseGracefullyAsync(
+        Guid id,
+        string workerId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    /// <summary>Returns the age of the oldest queued/retrying job, or null if none.</summary>
+    Task<TimeSpan?> GetOldestQueuedAgeAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Returns the most recent worker heartbeat, or null if no worker has run recently.</summary>
+    Task<DateTimeOffset?> GetLastWorkerHeartbeatAsync(CancellationToken cancellationToken);
+
     Task<int> RecoverAsync(DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<int> PurgeAsync(DateTimeOffset before, int batchSize, CancellationToken cancellationToken);
 
     Task<JobQueueCounts> CountsAsync(CancellationToken cancellationToken);
+
+    Task SaveChangesAsync(CancellationToken cancellationToken);
 }

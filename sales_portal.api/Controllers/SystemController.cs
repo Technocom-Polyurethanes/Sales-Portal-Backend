@@ -77,10 +77,14 @@ public class SystemController(
         var security = await ReadSecurityAsync(cancellationToken);
         var data = await ReadDataAsync(security, cancellationToken);
         var queue = await jobService.CountsAsync(cancellationToken);
+        var oldestQueuedAge = await jobService.GetOldestQueuedAgeAsync(cancellationToken);
+        var lastWorkerHeartbeat = await jobService.GetLastWorkerHeartbeatAsync(cancellationToken);
+        var workerDegraded = lastWorkerHeartbeat is null
+            || DateTimeOffset.UtcNow - lastWorkerHeartbeat.Value > TimeSpan.FromMinutes(5);
 
         var overall = !databaseUp
             ? "Unhealthy"
-            : live.Disabled || listeners.State != "connected" ? "Degraded" : "Healthy";
+            : live.Disabled || listeners.State != "connected" || workerDegraded ? "Degraded" : "Healthy";
 
         var apiVersion = ApiVersion();
         return Ok(new SystemStatusDto
@@ -111,7 +115,12 @@ public class SystemController(
                 Running = queue.Running,
                 Retrying = queue.Retrying,
                 Failed = queue.Failed,
-                Succeeded = queue.Succeeded
+                Succeeded = queue.Succeeded,
+                OldestQueuedAgeSeconds = oldestQueuedAge?.TotalSeconds > 0
+                    ? (long)oldestQueuedAge.Value.TotalSeconds
+                    : null,
+                LastWorkerHeartbeatAt = lastWorkerHeartbeat,
+                WorkerDegraded = workerDegraded
             },
             Security = security,
             Data = data

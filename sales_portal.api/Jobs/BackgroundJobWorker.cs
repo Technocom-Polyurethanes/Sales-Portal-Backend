@@ -8,6 +8,7 @@ using sales_portal.core.Jobs;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Jobs;
 using sales_portal.domain.Models;
+using sales_portal.infrastructure.Jobs;
 
 namespace sales_portal.api.Jobs;
 
@@ -41,7 +42,17 @@ public sealed class BackgroundJobWorker : BackgroundService
         _workerId = Truncate($"{Environment.MachineName}:{Environment.ProcessId}", 100);
     }
 
+    private readonly CancellationTokenSource _shutdownSource = new();
+    private Task? _executeTask;
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _shutdownSource.Token);
+        _executeTask = ExecuteCoreAsync(linked.Token);
+        return _executeTask;
+    }
+
+    private async Task ExecuteCoreAsync(CancellationToken stoppingToken)
     {
         // One recovery pass at startup catches jobs a previous instance was running.
         _ = RecoverLoopAsync(stoppingToken);
@@ -51,7 +62,58 @@ public sealed class BackgroundJobWorker : BackgroundService
             .Select(_ => Task.Run(() => RunWorkerAsync(Interlocked.Increment(ref _index), stoppingToken), stoppingToken))
             .ToArray();
 
-        return Task.WhenAll(workers);
+        await Task.WhenAll(workers);
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Background job worker stopping; releasing running jobs gracefully.");
+
+        // Signal workers to stop claiming new jobs.
+        _shutdownSource.Cancel();
+
+        // Wait for the execute task to finish (workers exit their claim loop).
+        if (_executeTask is not null)
+        {
+            try
+            {
+                await _executeTask.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogWarning("Worker tasks did not exit within 30 seconds; forcing release of running jobs.");
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected if cancellation is requested.
+            }
+        }
+
+        // Gracefully release any jobs that were still running.
+        // We need to find them by our worker ID prefix.
+        try
+        {
+            await ReleaseRunningJobsGracefullyAsync(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Failed to gracefully release running jobs during shutdown.");
+        }
+
+        _logger.LogInformation("Background job worker stopped.");
+    }
+
+    private async Task ReleaseRunningJobsGracefullyAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IJobStore>();
+
+        // Find all jobs locked by this worker instance.
+        var now = DateTimeOffset.UtcNow;
+        if (store is BackgroundJobStore concreteStore)
+        {
+            await concreteStore.ReleaseRunningJobsForWorkerAsync(_workerId, now, cancellationToken);
+        }
     }
 
     private async Task RunWorkerAsync(int number, CancellationToken stoppingToken)
@@ -132,11 +194,11 @@ public sealed class BackgroundJobWorker : BackgroundService
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             await StopMonitorAsync(monitorStop, monitor);
-            await WithStoreAsync(store => store.ReleaseAsync(
+            // Graceful shutdown: mark as Retrying with immediate next attempt.
+            // StopAsync will also call ReleaseRunningJobsForWorkerAsync as a safety net.
+            await WithStoreAsync(store => store.ReleaseGracefullyAsync(
                 job.Id,
                 workerId,
-                JobErrorCodes.Interrupted,
-                "The server stopped before this job finished.",
                 DateTimeOffset.UtcNow,
                 CancellationToken.None));
         }

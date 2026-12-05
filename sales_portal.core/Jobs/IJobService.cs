@@ -1,4 +1,5 @@
 using sales_portal.core.DTOs;
+using sales_portal.domain.Models;
 
 namespace sales_portal.core.Jobs;
 
@@ -17,4 +18,10 @@ public interface IJobService
     Task<JobDto?> RetryAsync(Guid id, Guid userId, CancellationToken cancellationToken);
 
     Task<JobQueueCounts> CountsAsync(CancellationToken cancellationToken);
+
+    Task<TimeSpan?> GetOldestQueuedAgeAsync(CancellationToken cancellationToken);
+
+    Task<DateTimeOffset?> GetLastWorkerHeartbeatAsync(CancellationToken cancellationToken);
+
+    Task<BackgroundJob?> AdminRetryAsync(Guid id, CancellationToken cancellationToken);
 }

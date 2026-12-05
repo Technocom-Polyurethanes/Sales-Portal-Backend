@@ -4,4 +4,5 @@ namespace sales_portal.domain.Jobs;
 public static class JobTypes
 {
     public const string ImportCommit = "import.commit";
+    public const string AuditExport = "audit.export";
 }

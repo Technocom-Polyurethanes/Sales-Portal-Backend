@@ -138,6 +138,13 @@ public sealed class BackgroundJobStore : IJobStore
             .AsNoTracking()
             .FirstOrDefaultAsync(job => job.Id == id && job.CreatedByUserId == userId, cancellationToken);
 
+    public Task<BackgroundJob?> GetAsync(
+        Guid id,
+        CancellationToken cancellationToken) =>
+        _db.BackgroundJobs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(job => job.Id == id, cancellationToken);
+
     public async Task<bool> RequestCancelAsync(
         Guid id,
         Guid userId,
@@ -460,6 +467,83 @@ public sealed class BackgroundJobStore : IJobStore
         await _db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task ReleaseGracefullyAsync(
+        Guid id,
+        string workerId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var job = await _db.BackgroundJobs.FirstOrDefaultAsync(
+            row => row.Id == id && row.LockedBy == workerId && row.Status == JobStatuses.Running,
+            cancellationToken);
+
+        if (job is null) return;
+
+        job.Status = JobStatuses.Retrying;
+        job.LockedBy = null;
+        job.LeaseExpiresAt = null;
+        job.ErrorCode = JobErrorCodes.Interrupted;
+        job.ErrorMessage = "The server shut down before this job finished.";
+        job.NextAttemptAt = now;
+        job.ProgressMessage = null;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<TimeSpan?> GetOldestQueuedAgeAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var oldest = await _db.BackgroundJobs
+            .AsNoTracking()
+            .Where(job => job.Status == JobStatuses.Queued || job.Status == JobStatuses.Retrying)
+            .OrderBy(job => job.NextAttemptAt)
+            .Select(job => job.NextAttemptAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (oldest == default) return null;
+
+        return now - oldest;
+    }
+
+    public async Task<DateTimeOffset?> GetLastWorkerHeartbeatAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _db.BackgroundJobs
+            .AsNoTracking()
+            .Where(job => job.LastHeartbeatAt != null)
+            .OrderByDescending(job => job.LastHeartbeatAt)
+            .Select(job => job.LastHeartbeatAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task ReleaseRunningJobsForWorkerAsync(
+        string workerIdPrefix,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var jobs = await _db.BackgroundJobs
+            .Where(job => job.LockedBy != null
+                && job.LockedBy.StartsWith(workerIdPrefix)
+                && job.Status == JobStatuses.Running)
+            .ToListAsync(cancellationToken);
+
+        foreach (var job in jobs)
+        {
+            job.Status = JobStatuses.Retrying;
+            job.LockedBy = null;
+            job.LeaseExpiresAt = null;
+            job.ErrorCode = JobErrorCodes.Interrupted;
+            job.ErrorMessage = "The server shut down before this job finished.";
+            job.NextAttemptAt = now;
+            job.ProgressMessage = null;
+        }
+
+        if (jobs.Count > 0)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public async Task<int> RecoverAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var candidates = await _db.BackgroundJobs
@@ -576,4 +660,7 @@ public sealed class BackgroundJobStore : IJobStore
 
     private static string? Truncate(string? value, int length) =>
         value is null || value.Length <= length ? value : value[..length];
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
+        _db.SaveChangesAsync(cancellationToken);
 }
