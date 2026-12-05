@@ -106,6 +106,25 @@ public sealed class BackgroundJobStore : IJobStore
                 .Take(limit),
             cancellationToken);
 
+    public Task<IReadOnlyList<BackgroundJob>> ListAllAsync(
+        string? status,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        IQueryable<BackgroundJob> query = _db.BackgroundJobs
+            .AsNoTracking()
+            .Include(job => job.CreatedByUser);
+
+        if (status is not null)
+        {
+            query = query.Where(job => job.Status == status);
+        }
+
+        return ListAsync(
+            query.OrderByDescending(job => job.CreatedAt).Take(limit),
+            cancellationToken);
+    }
+
     private static async Task<IReadOnlyList<BackgroundJob>> ListAsync(
         IQueryable<BackgroundJob> query,
         CancellationToken cancellationToken) =>

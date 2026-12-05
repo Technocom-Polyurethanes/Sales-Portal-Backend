@@ -1,5 +1,7 @@
 using sales_portal.core.DTOs;
+using sales_portal.core.Exceptions;
 using sales_portal.core.Live;
+using sales_portal.domain.Enums;
 
 namespace sales_portal.core.Jobs;
 
@@ -16,6 +18,20 @@ public sealed class JobService(
     {
         var jobs = await store.ListMineAsync(userId, Math.Clamp(limit, 1, 100), cancellationToken);
         return jobs.Select(JobMapper.ToDto).ToList();
+    }
+
+    public async Task<List<AdminJobDto>> ListAllAsync(
+        string? status,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (status is not null && !JobStatuses.All.Contains(status))
+        {
+            throw new ValidationException($"Unknown job status '{status}'.");
+        }
+
+        var jobs = await store.ListAllAsync(status, Math.Clamp(limit, 1, 200), cancellationToken);
+        return jobs.Select(JobMapper.ToAdminDto).ToList();
     }
 
     public async Task<JobDto?> GetMineAsync(

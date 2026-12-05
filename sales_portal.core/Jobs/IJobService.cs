@@ -2,10 +2,13 @@ using sales_portal.core.DTOs;
 
 namespace sales_portal.core.Jobs;
 
-/// <summary>The user-facing side of the queue. Every method is scoped to the caller's own jobs.</summary>
+/// <summary>The user-facing side of the queue. Every method is scoped to the caller's own jobs except ListAllAsync.</summary>
 public interface IJobService
 {
     Task<List<JobDto>> ListMineAsync(Guid userId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Every user's jobs for the admin list; the one method here that is not scoped to the caller.</summary>
+    Task<List<AdminJobDto>> ListAllAsync(string? status, int limit, CancellationToken cancellationToken);
 
     Task<JobDto?> GetMineAsync(Guid id, Guid userId, CancellationToken cancellationToken);
 

@@ -28,6 +28,12 @@ public interface IJobStore
         int limit,
         CancellationToken cancellationToken);
 
+    /// <summary>Every user's jobs, newest first, with the owner loaded. For the admin list.</summary>
+    Task<IReadOnlyList<BackgroundJob>> ListAllAsync(
+        string? status,
+        int limit,
+        CancellationToken cancellationToken);
+
     Task<BackgroundJob?> GetMineAsync(
         Guid id,
         Guid userId,
