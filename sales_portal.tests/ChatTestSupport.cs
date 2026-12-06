@@ -167,7 +167,7 @@ internal sealed class InMemoryChatStore : IChatStore
 
 internal sealed class RecordingChatNotifier : IChatNotifier
 {
-    public List<(Guid UserId, MessageDto Message)> Messages { get; } = new();
+    public List<(Guid UserId, MessageDto Message, ConversationSummaryDto Conversation)> Messages { get; } = new();
     public List<(Guid PeerUserId, string Kind, long UpToSeq)> Receipts { get; } = new();
     public List<(Guid PeerUserId, Guid ConversationId, Guid UserId, bool IsTyping)> Typing { get; } = new();
     public List<(Guid UserId, bool Online)> Presence { get; } = new();
@@ -178,7 +178,7 @@ internal sealed class RecordingChatNotifier : IChatNotifier
         IReadOnlyCollection<Guid> userIds, MessageDto message, ConversationSummaryDto conversation,
         CancellationToken cancellationToken = default)
     {
-        foreach (var userId in userIds) Messages.Add((userId, message));
+        foreach (var userId in userIds) Messages.Add((userId, message, conversation));
         return Task.CompletedTask;
     }
 
@@ -254,6 +254,36 @@ internal sealed class FakeChatFileStore : IChatFileStore
         }
 
         return Task.FromResult(freed);
+    }
+
+    public long GetSize(string key) => Files.TryGetValue(key, out var bytes) ? bytes.Length : 0;
+}
+
+/// <summary>A file store whose deletes fail once, to prove the purge job reports a failure.</summary>
+internal sealed class FailingChatFileStore : IChatFileStore
+{
+    public Dictionary<string, byte[]> Files { get; } = new();
+    public bool Failing { get; set; } = true;
+
+    public string RootPath => "fake-root";
+    public long AvailableFreeBytes => long.MaxValue;
+    public long TotalDiskBytes => long.MaxValue;
+
+    public Task SaveAsync(string key, Stream content, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        content.CopyTo(buffer);
+        Files[key] = buffer.ToArray();
+        return Task.CompletedTask;
+    }
+
+    public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Stream?>(Files.TryGetValue(key, out var bytes) ? new MemoryStream(bytes) : null);
+
+    public Task<long> DeleteAsync(string key, CancellationToken cancellationToken = default)
+    {
+        if (Failing) throw new IOException("The file is locked.");
+        return Task.FromResult(Files.Remove(key, out var bytes) ? (long)bytes.Length : 0L);
     }
 
     public long GetSize(string key) => Files.TryGetValue(key, out var bytes) ? bytes.Length : 0;

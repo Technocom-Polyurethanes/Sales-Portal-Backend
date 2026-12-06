@@ -165,12 +165,18 @@ public class ChatService : IChatService
                 "Provide exactly one of conversationId or recipientUserId.");
         }
 
-        ChatConversation conversation;
+        ChatConversation? conversation = null;
         Guid peerId;
 
         if (request.ConversationId is { } conversationId)
         {
             (conversation, peerId) = await RequireConversationAsync(me, conversationId, cancellationToken);
+            var peerActive = await _users.GetAll().AsNoTracking()
+                .AnyAsync(user => user.Id == peerId && user.IsActive, cancellationToken);
+            if (!peerActive)
+            {
+                throw new ChatException(400, "chat.recipient_inactive", "The recipient is not active.");
+            }
         }
         else
         {
@@ -189,8 +195,6 @@ public class ChatService : IChatService
                 throw new ChatException(400, "chat.recipient_inactive", "The recipient is not active.");
             }
 
-            conversation = await _store.GetOrCreateDirectConversationAsync(
-                me, recipientId, DateTimeOffset.UtcNow, cancellationToken);
             peerId = recipientId;
         }
 
@@ -229,6 +233,14 @@ public class ChatService : IChatService
                 "An image or document message needs an attachment.");
         }
 
+        // Only now, with every check passed, is the conversation created: an empty thread must
+        // never appear in either user's list because a send was rejected.
+        if (conversation is null)
+        {
+            conversation = await _store.GetOrCreateDirectConversationAsync(
+                me, peerId, DateTimeOffset.UtcNow, cancellationToken);
+        }
+
         var message = new ChatMessage
         {
             ConversationId = conversation.Id,
@@ -263,13 +275,17 @@ public class ChatService : IChatService
             ? new Dictionary<Guid, ChatAttachment>()
             : new Dictionary<Guid, ChatAttachment> { [attachment.Id] = attachment };
         var messageDto = MapMessage(message, me, attachmentMap);
-        var summary = (await BuildSummariesAsync(new List<ChatConversation> { conversation }, me, cancellationToken))
-            .First();
 
-        await _notifier.MessageCreatedAsync(
-            new[] { peerId, me }, messageDto, summary, cancellationToken);
+        // One summary per recipient: unread and watermark fields are relative to the viewer.
+        var mine = (await BuildSummariesAsync(
+            new List<ChatConversation> { conversation }, me, cancellationToken)).First();
+        var theirs = (await BuildSummariesAsync(
+            new List<ChatConversation> { conversation }, peerId, cancellationToken)).First();
 
-        return new SendMessageResponseDto { Message = messageDto, Conversation = summary };
+        await _notifier.MessageCreatedAsync(new[] { me }, messageDto, mine, cancellationToken);
+        await _notifier.MessageCreatedAsync(new[] { peerId }, messageDto, theirs, cancellationToken);
+
+        return new SendMessageResponseDto { Message = messageDto, Conversation = mine };
     }
 
     public async Task AckDeliveredAsync(

@@ -42,7 +42,14 @@ public class AnnouncementService : IAnnouncementService
     {
         limit = Math.Clamp(limit, 1, 100);
 
-        var query = _announcements.GetAll().AsNoTracking();
+        // Users created later only see announcements newer than their account.
+        var myCreatedAt = (await _users.GetAll().AsNoTracking()
+            .Where(user => user.Id == me)
+            .Select(user => user.CreatedAt)
+            .FirstAsync(cancellationToken));
+
+        var query = _announcements.GetAll().AsNoTracking()
+            .Where(announcement => announcement.CreatedAt >= myCreatedAt);
         if (before is { } beforeDate)
         {
             query = query.Where(announcement => announcement.CreatedAt < beforeDate);
@@ -217,7 +224,8 @@ public class AnnouncementService : IAnnouncementService
             Body = announcement.Body,
             Attachment = attachment is null ? null : ChatService.MapAttachment(attachment),
             CreatedAt = announcement.CreatedAt,
-            ReadAt = now
+            // The author's own receipt is not read at send time.
+            ReadAt = null
         };
 
         await _notifier.AnnouncementCreatedAsync(activeUserIds, result, cancellationToken);

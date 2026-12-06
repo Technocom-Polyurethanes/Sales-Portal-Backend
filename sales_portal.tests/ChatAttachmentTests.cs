@@ -173,6 +173,12 @@ public class ChatAttachmentServiceTests
             () => service.OpenAsync(stranger.Id, attachment.Id, false, default));
         Assert.Equal(404, denied.StatusCode);
         Assert.Equal("chat.attachment_not_found", denied.Code);
+
+        // Admin has no route to a private attachment either.
+        var admin = ChatTestFactory.AddUser(db.Context, "Admin User", role: UserRole.Admin);
+        var adminDenied = await Assert.ThrowsAsync<ChatException>(
+            () => service.OpenAsync(admin.Id, attachment.Id, false, default));
+        Assert.Equal(404, adminDenied.StatusCode);
     }
 
     [Fact]

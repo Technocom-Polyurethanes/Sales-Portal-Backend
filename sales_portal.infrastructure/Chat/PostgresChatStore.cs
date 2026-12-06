@@ -55,12 +55,17 @@ public sealed class PostgresChatStore : IChatStore
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
 
         // The row lock serialises concurrent senders: each one sees the previous last_seq.
-        var seq = await _db.Database.SqlQuery<long>($"""
-            UPDATE chat_conversations
-            SET last_seq = last_seq + 1, last_message_at = {now}, updated_at = {now}
-            WHERE id = {message.ConversationId}
-            RETURNING last_seq AS "Value"
-            """).SingleAsync(cancellationToken);
+        // The CTE keeps the statement composable (EF refuses SQL it would have to wrap itself).
+        var sequences = await _db.Database.SqlQuery<long>($"""
+            WITH updated AS (
+                UPDATE chat_conversations
+                SET last_seq = last_seq + 1, last_message_at = {now}, updated_at = {now}
+                WHERE id = {message.ConversationId}
+                RETURNING last_seq
+            )
+            SELECT last_seq AS "Value" FROM updated
+            """).ToListAsync(cancellationToken);
+        var seq = sequences.Single();
 
         message.Seq = seq;
         _db.ChatMessages.Add(message);

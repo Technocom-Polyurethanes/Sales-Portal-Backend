@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using sales_portal.core.Chat;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.Services;
@@ -30,7 +31,7 @@ public class ChatStorageServiceTests
         };
     }
 
-    private static ChatStorageService Create(AppDbContext db, FakeChatFileStore files) =>
+    private static ChatStorageService Create(AppDbContext db, IChatFileStore files) =>
         new(new Repository<ChatAttachment>(db), new Repository<ChatPurgeJob>(db), files);
 
     [Fact]
@@ -121,8 +122,7 @@ public class ChatStorageServiceTests
     }
 
     [Fact]
-    public async Task A_running_job_resumes_from_its_stored_criteria()
-    {
+    public async Task A_running_job_resumes_from_its_stored_criteria()    {
         using var db = new TestDatabase();
         var files = new FakeChatFileStore();
         var now = DateTimeOffset.UtcNow;
@@ -147,6 +147,42 @@ public class ChatStorageServiceTests
         Assert.Equal(1, job.FilesDone);
         Assert.Equal(40, job.BytesFreed);
         Assert.Empty(files.Files);
+    }
+
+    [Fact]
+    public async Task A_failed_job_is_marked_and_a_new_job_resumes_the_rest()
+    {
+        using var db = new TestDatabase();
+        var files = new FailingChatFileStore();
+        var now = DateTimeOffset.UtcNow;
+        var attachment = Attachment(ChatAttachmentKind.Image, ChatAttachmentScope.Chat, 40, now.AddDays(-90));
+        db.Context.ChatAttachments.Add(attachment);
+        await db.Context.SaveChangesAsync();
+        files.Files[attachment.StorageKey] = new byte[40];
+
+        var service = Create(db.Context, files);
+        var job = await service.StartPurgeAsync(
+            Guid.NewGuid(), new ChatPurgeRequestDto { OlderThanDays = 30, Confirm = true }, default);
+
+        await Assert.ThrowsAsync<IOException>(() => service.RunPendingJobAsync(default));
+
+        var failed = await db.Context.ChatPurgeJobs.AsNoTracking().FirstAsync(item => item.Id == job.JobId);
+        Assert.Equal(ChatPurgeStatus.Failed, failed.Status);
+        Assert.NotNull(failed.Error);
+        // Never a raw path or file name in the admin-facing error.
+        Assert.DoesNotContain(attachment.StorageKey, failed.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Null((await db.Context.ChatAttachments.AsNoTracking()
+            .FirstAsync(item => item.Id == attachment.Id)).PurgedAt);
+
+        files.Failing = false;
+        var retry = await service.StartPurgeAsync(
+            Guid.NewGuid(), new ChatPurgeRequestDto { OlderThanDays = 30, Confirm = true }, default);
+        await service.RunPendingJobAsync(default);
+
+        var completed = await db.Context.ChatPurgeJobs.AsNoTracking().FirstAsync(item => item.Id == retry.JobId);
+        Assert.Equal(ChatPurgeStatus.Completed, completed.Status);
+        Assert.Equal(1, completed.FilesDone);
+        Assert.Equal(40, completed.BytesFreed);
     }
 
     [Fact]

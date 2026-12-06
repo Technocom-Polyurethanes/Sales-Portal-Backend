@@ -129,7 +129,11 @@ public class ChatController : ControllerBase
 
         if (!file.Inline)
         {
-            var fallback = file.FileName.Replace("\"", string.Empty);
+            // Header values must be ASCII; the real name travels in filename* (RFC 6266).
+            var fallback = new string(file.FileName
+                .Where(c => c < 0x80 && c != '"' && c != '\\')
+                .ToArray());
+            if (fallback.Length == 0) fallback = "download";
             Response.Headers.ContentDisposition =
                 $"attachment; filename=\"{fallback}\"; filename*=UTF-8''{Uri.EscapeDataString(file.FileName)}";
         }

@@ -60,6 +60,31 @@ public class ChatServiceTests
     }
 
     [Fact]
+    public async Task The_summary_sent_to_the_peer_is_from_the_peer_viewpoint()
+    {
+        using var db = new TestDatabase();
+        var notifier = new RecordingChatNotifier();
+        var (service, _, _) = ChatTestFactory.Create(db.Context, notifier);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+
+        await service.SendMessageAsync(me.Id, Text(peer.Id, "one"), default);
+        var second = await service.SendMessageAsync(me.Id, Text(peer.Id, "two"), default);
+        await service.AckReadAsync(peer.Id, second.Conversation.Id, 2, default);
+
+        notifier.Messages.Clear();
+        await service.SendMessageAsync(me.Id, Text(peer.Id, "three"), default);
+
+        var toPeer = notifier.Messages.Single(item => item.UserId == peer.Id).Conversation;
+        Assert.Equal(1, toPeer.UnreadCount);
+        Assert.Equal(2, toPeer.MyReadSeq);
+
+        var toMe = notifier.Messages.Single(item => item.UserId == me.Id).Conversation;
+        Assert.Equal(0, toMe.UnreadCount);
+        Assert.Equal(2, toMe.PeerReadSeq);
+    }
+
+    [Fact]
     public async Task Unread_counts_and_watermarks_never_go_backwards()
     {
         using var db = new TestDatabase();
@@ -292,7 +317,6 @@ public class ChatServiceTests
         Assert.Equal(2, notifier.Messages.Count);
         Assert.Contains(notifier.Messages, item => item.UserId == peer.Id);
         Assert.Contains(notifier.Messages, item => item.UserId == me.Id);
-
         await service.AckDeliveredAsync(peer.Id, sent.Conversation.Id, 1, default);
         var receipt = Assert.Single(notifier.Receipts);
         Assert.Equal(me.Id, receipt.PeerUserId);

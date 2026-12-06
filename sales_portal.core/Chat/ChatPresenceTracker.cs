@@ -103,9 +103,10 @@ public sealed class ChatPresenceTracker : IChatPresenceTracker, IDisposable
             entry.Grace = null;
             _entries.TryRemove(userId, out _);
             wentOffline = true;
-        }
 
-        if (wentOffline) PresenceChanged?.Invoke(userId, false);
+            // Inside the lock: a reconnect cannot announce "online" before this "offline".
+            if (wentOffline) PresenceChanged?.Invoke(userId, false);
+        }
     }
 
     public void Dispose()

@@ -169,7 +169,6 @@ public class ChatStorageService : IChatStorageService
 
             while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 var batch = await Matching(criteria, DateTimeOffset.UtcNow)
                     .OrderBy(attachment => attachment.CreatedAt)
                     .Take(200)
@@ -178,12 +177,15 @@ public class ChatStorageService : IChatStorageService
 
                 foreach (var attachment in batch)
                 {
-                    job.BytesFreed += await _files.DeleteAsync(attachment.StorageKey, cancellationToken);
+                    // A batch always finishes and is saved: a shutdown mid batch would otherwise
+                    // lose the counters of files that are already gone.
+                    job.BytesFreed += await _files.DeleteAsync(attachment.StorageKey, CancellationToken.None);
                     attachment.PurgedAt = DateTimeOffset.UtcNow;
                     job.FilesDone++;
                 }
 
-                await _jobs.SaveChangesAsync(cancellationToken);
+                await _jobs.SaveChangesAsync(CancellationToken.None);
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
             job.Status = ChatPurgeStatus.Completed;

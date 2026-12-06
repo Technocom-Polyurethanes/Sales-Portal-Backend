@@ -73,6 +73,26 @@ public class AnnouncementServiceTests
     }
 
     [Fact]
+    public async Task Later_created_user_sees_nothing_but_can_read_nothing_either()
+    {
+        using var db = new TestDatabase();
+        var service = CreateService(db.Context, new RecordingChatNotifier());
+        var admin = ChatTestFactory.AddUser(db.Context, "Admin User", role: UserRole.Admin);
+        await service.CreateAsync(admin.Id, new CreateAnnouncementDto { Body = "Before you" }, default);
+
+        // The mock in-memory database stamps CreatedAt on save, so the new user is later.
+        await Task.Delay(10);
+        var newcomer = ChatTestFactory.AddUser(db.Context, "New User");
+        await service.CreateAsync(admin.Id, new CreateAnnouncementDto { Body = "After you" }, default);
+
+        var list = await service.ListAsync(newcomer.Id, null, 30, default);
+        Assert.Single(list.Items);
+        Assert.Equal("After you", list.Items[0].Body);
+        // The receipt for the newer announcement exists and is unread; the older one is invisible.
+        Assert.Equal(1, list.UnreadCount);
+    }
+
+    [Fact]
     public async Task Receipts_report_seen_counts()
     {
         using var db = new TestDatabase();
