@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using sales_portal.core.Audit;
 using sales_portal.core.DTOs;
 using sales_portal.core.IService;
@@ -50,6 +51,7 @@ public class ChatController : ControllerBase
     }
 
     [NoAudit("Private chat content is never written to the audit log.")]
+    [EnableRateLimiting("chat-send")]
     [HttpPost("messages")]
     public async Task<ActionResult<SendMessageResponseDto>> SendMessage(
         [FromBody] SendMessageRequestDto request,
