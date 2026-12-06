@@ -2,6 +2,7 @@ using sales_portal.core.DTOs;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Jobs;
 using sales_portal.domain.Models;
+using System.Text.Json.Nodes;
 
 namespace sales_portal.core.Jobs;
 
@@ -52,8 +53,14 @@ public static class JobMapper
 
         try
         {
-            using var document = System.Text.Json.JsonDocument.Parse(json);
-            return document.RootElement.Clone();
+            // Older export rows stored an absolute server path; never hand it to a client.
+            var node = JsonNode.Parse(json);
+            if (node is JsonObject result)
+            {
+                result.Remove("filePath");
+            }
+
+            return System.Text.Json.JsonSerializer.SerializeToElement(node);
         }
         catch (System.Text.Json.JsonException)
         {

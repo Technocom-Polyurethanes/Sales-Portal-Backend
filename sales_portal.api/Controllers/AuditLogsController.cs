@@ -29,6 +29,7 @@ public class AuditLogsController(
     ICurrentActor actor,
     IJobService jobs,
     IJobStore jobStore,
+    ExportFileStore exportFiles,
     IOptions<JobOptions> jobOptions) : ControllerBase
 {
     private const int ExportCap = 10_000;
@@ -271,25 +272,25 @@ public class AuditLogsController(
             return Conflict(new { message = "The export is not ready yet." });
         }
 
-        if (job.Result is not { } resultElement)
+        // The path is derived from the validated job id; any filePath stored in an old
+        // result row is ignored so a hostile value can never be read.
+        var filePath = exportFiles.PathFor(job.Id);
+
+        try
         {
-            return NotFound(new { message = "Export file not found." });
+            var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return new Microsoft.AspNetCore.Mvc.FileStreamResult(fileStream, "text/csv; charset=utf-8")
+            {
+                FileDownloadName = Path.GetFileName(filePath)
+            };
         }
-
-        var root = resultElement;
-        var filePath = root.GetProperty("filePath").GetString();
-        var fileName = root.GetProperty("fileName").GetString();
-
-        if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath))
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            return NotFound(new { message = "Export file not found or has expired." });
+            return StatusCode(StatusCodes.Status410Gone, new
+            {
+                message = "This export has expired. Run it again."
+            });
         }
-
-        var fileStream = new FileStream(filePath!, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return new Microsoft.AspNetCore.Mvc.FileStreamResult(fileStream, "text/csv; charset=utf-8")
-        {
-            FileDownloadName = fileName
-        };
     }
 
     [HttpGet("filters")]
