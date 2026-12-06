@@ -131,6 +131,9 @@ builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IChatStore, PostgresChatStore>();
 builder.Services.AddSingleton<IChatPresenceTracker, ChatPresenceTracker>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IChatNotifier, sales_portal.api.Chat.ChatNotifier>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatPresenceBroadcaster>();
 
 // Durable background jobs: Postgres is the queue, one recovery loop and a bounded worker pool.
 builder.Services
@@ -195,7 +198,21 @@ builder.Services
         // Deactivated users and role changes apply on the next request, not when the token expires.
         options.Events = new JwtBearerEvents
         {
-            OnTokenValidated = ActiveUserTokenValidator.OnTokenValidated
+            OnTokenValidated = ActiveUserTokenValidator.OnTokenValidated,
+
+            // Browsers cannot set headers on a WebSocket, so the hub receives the JWT in the
+            // query string. Only that path accepts it.
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
         };
     });
 
@@ -262,6 +279,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<sales_portal.api.Chat.ChatHub>("/hubs/chat");
 
 app.MapGet("/health", async (
     AppDbContext dbContext,

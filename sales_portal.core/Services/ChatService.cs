@@ -291,6 +291,20 @@ public class ChatService : IChatService
         await _notifier.ReceiptAsync(peerId, conversationId, me, "read", upToSeq, now, cancellationToken);
     }
 
+    public async Task SetTypingAsync(
+        Guid me, Guid conversationId, bool isTyping, CancellationToken cancellationToken)
+    {
+        var participant = await _store.FindParticipantAsync(conversationId, me, cancellationToken);
+        if (participant is null) return;
+
+        var participants = await _store.GetParticipantsAsync(
+            new[] { conversationId }, cancellationToken);
+        var peer = participants.FirstOrDefault(item => item.UserId != me);
+        if (peer is null) return;
+
+        await _notifier.TypingAsync(peer.UserId, conversationId, me, isTyping, cancellationToken);
+    }
+
     public Task<PresenceDto> GetPresenceAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new PresenceDto
         {

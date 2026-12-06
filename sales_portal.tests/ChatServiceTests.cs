@@ -258,6 +258,52 @@ public class ChatServiceTests
     }
 
     [Fact]
+    public async Task Typing_reaches_the_peer_only_for_participants()
+    {
+        using var db = new TestDatabase();
+        var notifier = new RecordingChatNotifier();
+        var (service, _, _) = ChatTestFactory.Create(db.Context, notifier);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+        var admin = ChatTestFactory.AddUser(db.Context, "Admin User", role: UserRole.Admin);
+
+        var sent = await service.SendMessageAsync(me.Id, Text(peer.Id), default);
+        var conversationId = sent.Conversation.Id;
+
+        await service.SetTypingAsync(me.Id, conversationId, true, default);
+        var typing = Assert.Single(notifier.Typing);
+        Assert.Equal(peer.Id, typing.PeerUserId);
+        Assert.True(typing.IsTyping);
+
+        await service.SetTypingAsync(admin.Id, conversationId, true, default);
+        Assert.Single(notifier.Typing);
+    }
+
+    [Fact]
+    public async Task Send_and_receipts_notify_both_sides()
+    {
+        using var db = new TestDatabase();
+        var notifier = new RecordingChatNotifier();
+        var (service, _, _) = ChatTestFactory.Create(db.Context, notifier);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+
+        var sent = await service.SendMessageAsync(me.Id, Text(peer.Id), default);
+        Assert.Equal(2, notifier.Messages.Count);
+        Assert.Contains(notifier.Messages, item => item.UserId == peer.Id);
+        Assert.Contains(notifier.Messages, item => item.UserId == me.Id);
+
+        await service.AckDeliveredAsync(peer.Id, sent.Conversation.Id, 1, default);
+        var receipt = Assert.Single(notifier.Receipts);
+        Assert.Equal(me.Id, receipt.PeerUserId);
+        Assert.Equal("delivered", receipt.Kind);
+        Assert.Equal(1, receipt.UpToSeq);
+
+        await service.AckReadAsync(peer.Id, sent.Conversation.Id, 1, default);
+        Assert.Equal("read", notifier.Receipts.Last().Kind);
+    }
+
+    [Fact]
     public async Task Presence_count_connections_and_grace()
     {
         var presence = new sales_portal.core.Chat.ChatPresenceTracker(TimeSpan.FromMilliseconds(30));

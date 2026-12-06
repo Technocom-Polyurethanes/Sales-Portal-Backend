@@ -44,6 +44,9 @@ public sealed class ChatPresenceTracker : IChatPresenceTracker, IDisposable
             .Select(pair => pair.Key)
             .ToArray();
 
+    public int ConnectionCount =>
+        _entries.Sum(pair => Volatile.Read(ref pair.Value.Count));
+
     public void Connected(Guid userId)
     {
         var becameOnline = false;

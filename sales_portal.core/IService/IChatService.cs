@@ -24,5 +24,9 @@ public interface IChatService
     Task AckReadAsync(
         Guid me, Guid conversationId, long seq, CancellationToken cancellationToken);
 
+    /// <summary>Transient typing signal; ignored for non-participants and never stored.</summary>
+    Task SetTypingAsync(
+        Guid me, Guid conversationId, bool isTyping, CancellationToken cancellationToken);
+
     Task<PresenceDto> GetPresenceAsync(CancellationToken cancellationToken);
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using sales_portal.core.Chat;
+using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.Services;
 using sales_portal.domain.Enums;
@@ -159,6 +160,52 @@ internal sealed class InMemoryChatStore : IChatStore
             .ToListAsync(cancellationToken);
 }
 
+internal sealed class RecordingChatNotifier : IChatNotifier
+{
+    public List<(Guid UserId, MessageDto Message)> Messages { get; } = new();
+    public List<(Guid PeerUserId, string Kind, long UpToSeq)> Receipts { get; } = new();
+    public List<(Guid PeerUserId, Guid ConversationId, Guid UserId, bool IsTyping)> Typing { get; } = new();
+    public List<(Guid UserId, bool Online)> Presence { get; } = new();
+
+    public Task MessageCreatedAsync(
+        IReadOnlyCollection<Guid> userIds, MessageDto message, ConversationSummaryDto conversation,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var userId in userIds) Messages.Add((userId, message));
+        return Task.CompletedTask;
+    }
+
+    public Task ReceiptAsync(
+        Guid peerUserId, Guid conversationId, Guid userId, string kind, long upToSeq,
+        DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        Receipts.Add((peerUserId, kind, upToSeq));
+        return Task.CompletedTask;
+    }
+
+    public Task PresenceAsync(Guid userId, bool online, CancellationToken cancellationToken = default)
+    {
+        Presence.Add((userId, online));
+        return Task.CompletedTask;
+    }
+
+    public Task TypingAsync(
+        Guid peerUserId, Guid conversationId, Guid userId, bool isTyping,
+        CancellationToken cancellationToken = default)
+    {
+        Typing.Add((peerUserId, conversationId, userId, isTyping));
+        return Task.CompletedTask;
+    }
+
+    public Task AnnouncementCreatedAsync(
+        IReadOnlyCollection<Guid> userIds, AnnouncementDto announcement,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task AnnouncementReceiptAsync(
+        Guid adminUserId, Guid announcementId, Guid userId, string kind, DateTimeOffset at,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
 internal static class ChatTestFactory
 {
     public static User AddUser(
@@ -181,7 +228,7 @@ internal static class ChatTestFactory
     }
 
     public static (ChatService Service, InMemoryChatStore Store, ChatPresenceTracker Presence) Create(
-        AppDbContext context)
+        AppDbContext context, IChatNotifier? notifier = null)
     {
         var store = new InMemoryChatStore(context);
         var presence = new ChatPresenceTracker(TimeSpan.FromMilliseconds(20));
@@ -191,7 +238,8 @@ internal static class ChatTestFactory
             new Repository<ChatMessage>(context),
             new Repository<ChatAttachment>(context),
             store,
-            presence);
+            presence,
+            notifier);
         return (service, store, presence);
     }
 }

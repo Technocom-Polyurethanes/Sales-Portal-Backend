@@ -10,6 +10,9 @@ public interface IChatPresenceTracker
 
     IReadOnlyCollection<Guid> OnlineUserIds { get; }
 
+    /// <summary>Open hub connections across all users (several tabs count several times).</summary>
+    int ConnectionCount { get; }
+
     /// <summary>Registers a connection. Raises <see cref="PresenceChanged"/> on the first one.</summary>
     void Connected(Guid userId);
 

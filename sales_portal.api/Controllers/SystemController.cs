@@ -34,7 +34,8 @@ public class SystemController(
     QueuedNotificationPublisher notificationPublisher,
     IChangeBroadcaster changeBroadcaster,
     INotificationBroadcaster notificationBroadcaster,
-    IJobService jobService) : ControllerBase
+    IJobService jobService,
+    sales_portal.core.Chat.IChatPresenceTracker chatPresence) : ControllerBase
 {
     [HttpGet("status")]
     public async Task<ActionResult<SystemStatusDto>> Status(CancellationToken cancellationToken)
@@ -105,7 +106,9 @@ public class SystemController(
                     ((changeBroadcaster as ChangeBroadcaster)?.SubscriberCount ?? 0) +
                     ((notificationBroadcaster as NotificationBroadcaster)?.SubscriberCount ?? 0),
                 NotificationQueueDepth = notificationPublisher.QueueDepth,
-                Dropped = notificationPublisher.Dropped
+                Dropped = notificationPublisher.Dropped,
+                ChatHubClients = chatPresence.ConnectionCount,
+                ChatOnlineUsers = chatPresence.OnlineUserIds.Count
             },
             Audit = audit,
             Jobs = Jobs(audit, auditStatus),

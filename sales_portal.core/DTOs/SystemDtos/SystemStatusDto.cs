@@ -51,6 +51,12 @@ public class SystemRealtimeStatusDto
     public int ConnectedClients { get; set; }
     public int NotificationQueueDepth { get; set; }
     public int Dropped { get; set; }
+
+    /// <summary>Open chat hub connections (SignalR), counted per connection.</summary>
+    public int ChatHubClients { get; set; }
+
+    /// <summary>Users with at least one chat hub connection.</summary>
+    public int ChatOnlineUsers { get; set; }
 }
 
 public class SystemAuditStatusDto

@@ -17,8 +17,7 @@ public interface IChatNotifier
         DateTimeOffset at, CancellationToken cancellationToken = default);
 
     Task PresenceAsync(
-        IReadOnlyCollection<Guid> userIds, Guid userId, bool online,
-        CancellationToken cancellationToken = default);
+        Guid userId, bool online, CancellationToken cancellationToken = default);
 
     Task TypingAsync(
         Guid peerUserId, Guid conversationId, Guid userId, bool isTyping,
@@ -46,8 +45,7 @@ public sealed class NoChatNotifier : IChatNotifier
         DateTimeOffset at, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task PresenceAsync(
-        IReadOnlyCollection<Guid> userIds, Guid userId, bool online,
-        CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Guid userId, bool online, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task TypingAsync(
         Guid peerUserId, Guid conversationId, Guid userId, bool isTyping,
