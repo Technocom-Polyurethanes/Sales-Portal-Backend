@@ -105,15 +105,21 @@ public sealed class AuditExportJobHandler(
                 await writer.FlushAsync(cancellationToken);
             }
 
+            await progress.ReportAsync(95, "Finalizing the export.", cancellationToken);
             exportFiles.Commit(job.Id, tempPath);
         }
         finally
         {
             // A failed or cancelled run must not leave a half-written file behind.
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A leftover temp file is swept by the export TTL.
+            }
         }
-
-        await progress.ReportAsync(95, "Finalizing the export.", cancellationToken);
 
         // Only safe facts: the download derives the path from the job id.
         var result = new
