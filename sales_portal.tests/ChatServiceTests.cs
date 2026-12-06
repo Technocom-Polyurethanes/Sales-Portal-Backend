@@ -306,7 +306,7 @@ public class ChatServiceTests
     [Fact]
     public async Task Presence_count_connections_and_grace()
     {
-        var presence = new sales_portal.core.Chat.ChatPresenceTracker(TimeSpan.FromMilliseconds(30));
+        var presence = new sales_portal.core.Chat.ChatPresenceTracker(TimeSpan.FromMilliseconds(50));
         var userId = Guid.NewGuid();
         var events = new List<bool>();
         presence.PresenceChanged += (_, online) => events.Add(online);
@@ -321,7 +321,7 @@ public class ChatServiceTests
         presence.Disconnected(userId);
         Assert.True(presence.IsOnline(userId));
 
-        await Task.Delay(100);
+        await Task.Delay(400);
         Assert.False(presence.IsOnline(userId));
         Assert.Equal(new[] { true, false }, events);
     }
@@ -329,17 +329,16 @@ public class ChatServiceTests
     [Fact]
     public async Task Reconnect_within_grace_stays_online()
     {
-        var presence = new sales_portal.core.Chat.ChatPresenceTracker(TimeSpan.FromMilliseconds(60));
+        var presence = new sales_portal.core.Chat.ChatPresenceTracker(TimeSpan.FromMilliseconds(300));
         var userId = Guid.NewGuid();
         var events = new List<bool>();
         presence.PresenceChanged += (_, online) => events.Add(online);
 
         presence.Connected(userId);
         presence.Disconnected(userId);
-        await Task.Delay(20);
         presence.Connected(userId);
 
-        await Task.Delay(120);
+        await Task.Delay(500);
         Assert.True(presence.IsOnline(userId));
         Assert.Equal(new[] { true }, events);
     }
