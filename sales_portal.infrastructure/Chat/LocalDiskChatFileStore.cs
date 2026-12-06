@@ -53,11 +53,12 @@ public sealed class LocalDiskChatFileStore : IChatFileStore
             }
             catch (IOException)
             {
-                return long.MaxValue;
+                // Unknown free space fails closed: refusing uploads beats filling the disk.
+                return 0;
             }
             catch (ArgumentException)
             {
-                return long.MaxValue;
+                return 0;
             }
         }
     }
@@ -121,16 +122,10 @@ public sealed class LocalDiskChatFileStore : IChatFileStore
         long freed = 0;
         foreach (var candidate in new[] { path, path + ".thumb" })
         {
-            try
-            {
-                if (!File.Exists(candidate)) continue;
-                freed += new FileInfo(candidate).Length;
-                File.Delete(candidate);
-            }
-            catch (IOException)
-            {
-                // Locked or already gone: the purge treats a missing file as purged next time.
-            }
+            if (!File.Exists(candidate)) continue;
+            // A locked file throws: the purge job fails and retries instead of losing the bytes.
+            freed += new FileInfo(candidate).Length;
+            File.Delete(candidate);
         }
 
         return Task.FromResult(freed);

@@ -214,10 +214,12 @@ builder.Services
             OnTokenValidated = ActiveUserTokenValidator.OnTokenValidated,
 
             // Browsers cannot set headers on a WebSocket, so the hub receives the JWT in the
-            // query string. Only that path accepts it.
+            // query string. Only that path accepts it, and the middleware above has already
+            // moved it out of the URL so it never reaches a log.
             OnMessageReceived = context =>
             {
-                var accessToken = context.Request.Query["access_token"];
+                var accessToken = context.HttpContext.Items[
+                    sales_portal.api.Chat.ChatHubTokenRedactionMiddleware.TokenItemKey] as string;
                 if (!string.IsNullOrEmpty(accessToken) &&
                     context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
                 {
@@ -283,6 +285,7 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy("chat-send", context => FixedWindow(context, 30));
     options.AddPolicy("chat-upload", context => FixedWindow(context, 10));
+    options.AddPolicy("chat-search", context => FixedWindow(context, 30));
 
     options.OnRejected = async (context, cancellationToken) =>
     {
@@ -330,6 +333,7 @@ using (var scope = app.Services.CreateScope())
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<sales_portal.api.Chat.ChatHubTokenRedactionMiddleware>();
 
 app.UseHttpsRedirection();
 

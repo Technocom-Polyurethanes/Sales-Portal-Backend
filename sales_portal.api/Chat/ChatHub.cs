@@ -24,6 +24,20 @@ public class ChatHub : Hub
 
     private Guid UserId => Guid.TryParse(Context.UserIdentifier, out var id) ? id : Guid.Empty;
 
+    // Hub calls bypass the HTTP rate limiter, so a cheap fixed window caps them per user.
+    private const int CallsPerMinute = 120;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (long Window, int Count)> Calls = new();
+
+    private bool IsRateLimited()
+    {
+        var window = Environment.TickCount64 / 60_000;
+        var entry = Calls.AddOrUpdate(
+            UserId,
+            _ => (window, 1),
+            (_, old) => old.Window == window ? (window, old.Count + 1) : (window, 1));
+        return entry.Count > CallsPerMinute;
+    }
+
     public override async Task OnConnectedAsync()
     {
         if (UserId != Guid.Empty)
@@ -42,14 +56,20 @@ public class ChatHub : Hub
     }
 
     public Task Ack(Guid conversationId, long seq) =>
-        _chat.AckDeliveredAsync(UserId, conversationId, seq, Context.ConnectionAborted);
+        IsRateLimited()
+            ? Task.CompletedTask
+            : _chat.AckDeliveredAsync(UserId, conversationId, seq, Context.ConnectionAborted);
 
     public Task Read(Guid conversationId, long seq) =>
-        _chat.AckReadAsync(UserId, conversationId, seq, Context.ConnectionAborted);
+        IsRateLimited()
+            ? Task.CompletedTask
+            : _chat.AckReadAsync(UserId, conversationId, seq, Context.ConnectionAborted);
 
     /// <summary>Transient: never stored. Unauthorized calls are ignored without confirming anything.</summary>
     public Task Typing(Guid conversationId, bool isTyping) =>
-        _chat.SetTypingAsync(UserId, conversationId, isTyping, Context.ConnectionAborted);
+        IsRateLimited()
+            ? Task.CompletedTask
+            : _chat.SetTypingAsync(UserId, conversationId, isTyping, Context.ConnectionAborted);
 
     public static string GroupFor(Guid userId) => userId.ToString();
 }

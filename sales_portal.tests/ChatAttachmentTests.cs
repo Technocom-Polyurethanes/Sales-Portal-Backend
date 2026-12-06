@@ -21,6 +21,43 @@ public class ChatFileTypesTests
     private static readonly byte[] Pdf = [0x25, 0x50, 0x44, 0x46, 1, 2];
 
     [Fact]
+    public async Task Storage_keys_cannot_escape_the_root()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"chat-store-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new LocalDiskChatFileStore(Options.Create(new ChatStorageOptions
+            {
+                StoragePath = root
+            }));
+
+            await using var content = new MemoryStream([1, 2, 3]);
+            await store.SaveAsync("2026/12/abc", content);
+            await using (var stream = await store.OpenReadAsync("2026/12/abc"))
+            {
+                Assert.NotNull(stream);
+            }
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.OpenReadAsync("../../evil.txt"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.OpenReadAsync("a\\..\\..\\b"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveAsync("../x", content));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Storage_path_must_be_an_absolute_folder()
+    {
+        Assert.Throws<InvalidOperationException>(() => new LocalDiskChatFileStore(
+            Options.Create(new ChatStorageOptions { StoragePath = "relative/folder" })));
+        Assert.Throws<InvalidOperationException>(() => new LocalDiskChatFileStore(
+            Options.Create(new ChatStorageOptions { StoragePath = "" })));
+    }
+
+    [Fact]
     public void Magic_bytes_win_over_the_extension()
     {
         var detected = ChatFileTypes.Detect(Png, "photo.txt");

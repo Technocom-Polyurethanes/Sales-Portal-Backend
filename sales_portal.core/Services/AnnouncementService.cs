@@ -164,7 +164,10 @@ public class AnnouncementService : IAnnouncementService
             attachment = await _attachments.GetAll()
                 .FirstOrDefaultAsync(item => item.Id == attachmentId, cancellationToken);
 
-            if (attachment is null || attachment.UploaderId != adminId || attachment.PurgedAt is not null)
+            if (attachment is null || attachment.UploaderId != adminId ||
+                attachment.PurgedAt is not null ||
+                attachment.Status != ChatAttachmentStatus.Pending ||
+                attachment.Scope != ChatAttachmentScope.Chat)
             {
                 throw new ChatException(404, "chat.attachment_not_found", "The attachment was not found.");
             }

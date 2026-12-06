@@ -1,8 +1,7 @@
+using System.Globalization;
 using sales_portal.domain.Enums;
 
-namespace sales_portal.core.Chat;
-
-/// <summary>
+namespace sales_portal.core.Chat;/// <summary>
 /// Allowed chat files, validated by their magic bytes (never by the declared content type).
 /// SVG is deliberately not allowed; zip-based office files are accepted only for their
 /// documented extension because they share the ZIP header.
@@ -64,7 +63,10 @@ public static class ChatFileTypes
     {
         var name = (fileName ?? string.Empty).Replace('\\', '/');
         name = name[(name.LastIndexOf('/') + 1)..];
-        var cleaned = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        // Control and format characters: an RLO would make "invoice<RLO>gnp.exe" look like a PDF.
+        var cleaned = new string(name
+            .Where(c => !char.IsControl(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)
+            .ToArray()).Trim();
         if (cleaned.Length == 0) return "file";
 
         if (cleaned.Length > 150)

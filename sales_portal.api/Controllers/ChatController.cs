@@ -27,6 +27,7 @@ public class ChatController : ControllerBase
         ? id
         : Guid.Empty;
 
+    [EnableRateLimiting("chat-search")]
     [HttpGet("users/search")]
     public async Task<ActionResult<List<ChatUserSearchResultDto>>> SearchUsers(
         [FromQuery] string? q,

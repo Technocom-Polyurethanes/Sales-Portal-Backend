@@ -20,3 +20,8 @@ public class ChatException : Exception
 public class DuplicateChatMessageException : Exception
 {
 }
+
+/// <summary>A concurrent send claimed the same pending attachment first.</summary>
+public class AttachmentAlreadyUsedException : Exception
+{
+}

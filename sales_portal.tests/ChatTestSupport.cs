@@ -86,6 +86,11 @@ internal sealed class InMemoryChatStore : IChatStore
         {
             var attachment = await _db.ChatAttachments.FirstAsync(
                 a => a.Id == attachmentId, cancellationToken);
+            if (attachment.Status != ChatAttachmentStatus.Pending)
+            {
+                throw new AttachmentAlreadyUsedException();
+            }
+
             attachment.Status = ChatAttachmentStatus.Attached;
         }
 

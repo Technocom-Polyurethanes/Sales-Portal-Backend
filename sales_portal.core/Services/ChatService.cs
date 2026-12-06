@@ -253,6 +253,11 @@ public class ChatService : IChatService
                     cancellationToken);
             return await BuildSendResponseAsync(original, me, cancellationToken);
         }
+        catch (AttachmentAlreadyUsedException)
+        {
+            throw new ChatException(400, "chat.attachment_invalid",
+                "The attachment is already part of a message.");
+        }
 
         var attachmentMap = attachment is null
             ? new Dictionary<Guid, ChatAttachment>()

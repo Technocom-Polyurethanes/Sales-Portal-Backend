@@ -87,9 +87,17 @@ public sealed class PostgresChatStore : IChatStore
 
         if (attachAttachmentId is { } attachmentId)
         {
-            await _db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE chat_attachments SET status = 'attached', updated_at = {now} WHERE id = {attachmentId}
+            // Conditional: two concurrent sends of the same pending attachment cannot both win.
+            var claimed = await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE chat_attachments SET status = 'attached', updated_at = {now}
+                WHERE id = {attachmentId} AND status = 'pending'
                 """, cancellationToken);
+            if (claimed == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _db.ChangeTracker.Clear();
+                throw new AttachmentAlreadyUsedException();
+            }
         }
 
         await transaction.CommitAsync(cancellationToken);

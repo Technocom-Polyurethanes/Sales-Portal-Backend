@@ -118,6 +118,22 @@ public class ChatStorageService : IChatStorageService
         await _jobs.AddAsync(job);
         await _jobs.SaveChangesAsync(cancellationToken);
 
+        // Audited when requested too: a crash mid purge must still leave who asked and for what.
+        _audit?.Enqueue(new AuditEntry
+        {
+            ActorUserId = adminId,
+            Action = AuditActions.StoragePurge,
+            Category = AuditActions.CategoryFor(AuditActions.StoragePurge),
+            EntityType = "chat_storage",
+            EntityId = job.Id,
+            EntityLabel = "Chat storage purge",
+            Description = "Requested a chat storage purge",
+            HttpMethod = "POST",
+            Path = "/api/chat/admin/storage/purge",
+            StatusCode = 200,
+            Details = new Dictionary<string, string> { ["criteria"] = job.Criteria }
+        });
+
         return Map(job);
     }
 
@@ -202,11 +218,26 @@ public class ChatStorageService : IChatStorageService
         catch (Exception exception)
         {
             job.Status = ChatPurgeStatus.Failed;
-            job.Error = exception.Message.Length > 2000
-                ? exception.Message[..2000]
-                : exception.Message;
+            // Never the raw message: it can contain storage paths or file names.
+            job.Error = $"{exception.GetType().Name}: the purge failed. Retry it; it resumes where it stopped.";
             job.FinishedAt = DateTimeOffset.UtcNow;
             await _jobs.SaveChangesAsync(CancellationToken.None);
+
+            _audit?.Enqueue(new AuditEntry
+            {
+                ActorUserId = job.RequestedBy,
+                Action = AuditActions.StoragePurge,
+                Category = AuditActions.CategoryFor(AuditActions.StoragePurge),
+                EntityType = "chat_storage",
+                EntityId = job.Id,
+                EntityLabel = "Chat storage purge",
+                Description = "Chat storage purge failed",
+                Outcome = "failure",
+                HttpMethod = "JOB",
+                Path = "/jobs/chat-purge",
+                StatusCode = 500,
+                Details = new Dictionary<string, string> { ["error"] = exception.GetType().Name }
+            });
             throw;
         }
     }
