@@ -10,7 +10,7 @@ namespace sales_portal.api.Controllers;
 
 /// <summary>
 /// Admin view of every user's background jobs, so failed work can be found without asking
-/// the user. Read only: retrying stays with the job's owner.
+/// the user. Retrying is an explicit admin action, recorded on the job row.
 /// </summary>
 [Route("api/system/jobs")]
 [ApiController]
