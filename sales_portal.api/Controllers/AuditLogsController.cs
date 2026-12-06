@@ -3,13 +3,21 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using sales_portal.api.Authorization;
 using sales_portal.api.Audit;
+using sales_portal.api.Jobs;
 using sales_portal.core.Audit;
+using sales_portal.core.Configuration;
+using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
+using sales_portal.core.Jobs;
 using sales_portal.core.Notifications;
+using sales_portal.domain.Jobs;
 using sales_portal.domain.Models;
 using sales_portal.infrastructure.Contexts;
+using sales_portal.infrastructure.Jobs;
 
 namespace sales_portal.api.Controllers;
 
@@ -19,9 +27,16 @@ namespace sales_portal.api.Controllers;
 public class AuditLogsController(
     AppDbContext db,
     IAuditWriter writer,
-    ICurrentActor actor) : ControllerBase
+    ICurrentActor actor,
+    IJobService jobs,
+    IJobStore jobStore,
+    ExportFileStore exportFiles,
+    ILogger<AuditLogsController> logger,
+    IOptions<JobOptions> jobOptions) : ControllerBase
 {
     private const int ExportCap = 10_000;
+    private readonly JobOptions _jobOptions = jobOptions.Value;
+    private readonly IJobStore _jobStore = jobStore;
 
     [HttpGet]
     public async Task<IActionResult> List(
@@ -214,19 +229,71 @@ public class AuditLogsController(
         [FromQuery] string? search,
         CancellationToken cancellationToken = default)
     {
-        var query = ApplyFilters(from, to, actorId, category, action, entityType, outcome, search)
-            .AsNoTracking()
-            .OrderByDescending(log => log.OccurredAt)
-            .ThenByDescending(log => log.Id);
-        var matched = await query.CountAsync(cancellationToken);
-        var rowCount = Math.Min(matched, ExportCap);
+        var actorIdValue = actor.UserId ?? throw new ValidationException("No authenticated user.");
+        var payload = JsonSerializer.Serialize(new AuditExportJobPayload
+        {
+            From = from,
+            To = to,
+            ActorId = actorId,
+            Category = category,
+            Action = action,
+            EntityType = entityType,
+            Outcome = outcome,
+            Search = search
+        });
 
-        RecordExport(rowCount);
-        var fileName = $"audit-log-{DateTimeOffset.UtcNow:yyyyMMdd-HHmm}.csv";
-        return new AuditCsvResult(
-            query.Take(ExportCap).AsAsyncEnumerable(),
-            fileName,
-            HttpContext.RequestAborted);
+        var job = await _jobStore.EnqueueAsync(
+            JobTypes.AuditExport,
+            payload,
+            actorIdValue,
+            null,
+            cancellationToken);
+
+        var statusUrl = $"/api/jobs/{job.Id}";
+        return Accepted(new
+        {
+            jobId = job.Id,
+            status = job.Status,
+            statusUrl
+        });
+    }
+
+    [HttpGet("export/{jobId:guid}/download")]
+    public async Task<IActionResult> DownloadExport(
+        Guid jobId,
+        CancellationToken cancellationToken)
+    {
+        var job = await jobs.GetMineAsync(jobId, actor.UserId ?? Guid.Empty, cancellationToken);
+        if (job is null || job.Type != JobTypes.AuditExport)
+        {
+            return NotFound();
+        }
+
+        if (job.Status != "Succeeded")
+        {
+            return Conflict(new { message = "The export is not ready yet." });
+        }
+
+        // The path is derived from the validated job id; any filePath stored in an old
+        // result row is ignored so a hostile value can never be read.
+        var filePath = exportFiles.PathFor(job.Id);
+
+        try
+        {
+            var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return new Microsoft.AspNetCore.Mvc.FileStreamResult(fileStream, "text/csv; charset=utf-8")
+            {
+                FileDownloadName = Path.GetFileName(filePath)
+            };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(exception, "The export file of job {JobId} could not be read.", jobId);
+            return StatusCode(StatusCodes.Status410Gone, new
+            {
+                message = "This export has expired. Run it again."
+            });
+        }
     }
 
     [HttpGet("filters")]

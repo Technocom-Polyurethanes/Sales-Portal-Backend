@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using sales_portal.core.Caching;
+using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
@@ -166,6 +167,16 @@ public class MaterialService : IMaterialService
             .Where(m => m.Id == id)
             .Select(MapProjection())
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<NextCodeDto> GetNextCodeAsync(CancellationToken cancellationToken)
+    {
+        var codes = await _materials.GetAll()
+            .AsNoTracking()
+            .Select(m => m.ItemCode)
+            .ToListAsync(cancellationToken);
+
+        return new NextCodeDto { Code = CodeSequence.Next(codes).ToString() };
     }
 
     public async Task<MaterialDto> CreateAsync(

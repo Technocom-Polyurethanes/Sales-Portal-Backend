@@ -16,7 +16,8 @@ public sealed record NotificationEvent(
     string EntityType,
     Guid? EntityId,
     string EntityLabel,
-    IReadOnlyDictionary<string, object?>? Meta = null);
+    IReadOnlyDictionary<string, object?>? Meta = null,
+    IReadOnlyCollection<Guid>? RecipientUserIds = null);
 
 /// <summary>One stored row addressed to one user.</summary>
 public sealed record NotificationDto

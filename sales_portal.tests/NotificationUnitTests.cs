@@ -243,8 +243,10 @@ public class NotificationUnitTests
         using var subscription = broadcaster.Subscribe(admin.Id);
         var publisher = new NotificationPublisher(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            broadcaster,
-            new ConfigurationBuilder().Build(),
+            new NotificationAnnouncer(
+                broadcaster,
+                new ConfigurationBuilder().Build(),
+                NullLogger<NotificationAnnouncer>.Instance),
             NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishAsync(new NotificationEvent(
@@ -275,8 +277,10 @@ public class NotificationUnitTests
     {
         var publisher = new NotificationPublisher(
             new ThrowingScopeFactory(),
-            new NotificationBroadcaster(),
-            new ConfigurationBuilder().Build(),
+            new NotificationAnnouncer(
+                new NotificationBroadcaster(),
+                new ConfigurationBuilder().Build(),
+                NullLogger<NotificationAnnouncer>.Instance),
             NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishAsync(new NotificationEvent(

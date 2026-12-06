@@ -14,6 +14,9 @@ public static class NotificationTypes
     public const string BankCreated = "bank.created";
     public const string BankDeleted = "bank.deleted";
     public const string ImportCommitted = "import.committed";
+    public const string JobSucceeded = "job.succeeded";
+    public const string JobFailed = "job.failed";
+    public const string JobCancelled = "job.cancelled";
     public const string UserCreated = "user.created";
     public const string UserDeactivated = "user.deactivated";
     public const string UserRoleChanged = "user.role_changed";

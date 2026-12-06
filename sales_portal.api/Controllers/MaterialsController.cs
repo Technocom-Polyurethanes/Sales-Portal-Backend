@@ -56,6 +56,12 @@ public class MaterialsController : ControllerBase
         return Ok(await _materialService.LookupAsync(query, cancellationToken));
     }
 
+    [HttpGet("next-code")]
+    public async Task<ActionResult<NextCodeDto>> GetNextCode(CancellationToken cancellationToken)
+    {
+        return Ok(await _materialService.GetNextCodeAsync(cancellationToken));
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<MaterialDto>> GetMaterial(
         Guid id,

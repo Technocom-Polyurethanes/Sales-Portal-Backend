@@ -170,6 +170,36 @@ public class ReferenceDataTests
     }
 
     [Fact]
+    public async Task Next_codes_follow_the_highest_numeric_code_and_ignore_other_formats()
+    {
+        using var db = new TestDatabase();
+        db.Context.Customers.AddRange(
+            NewCustomer("100001", "One"),
+            NewCustomer("100009", "Nine"),
+            NewCustomer("CUST-20", "Legacy"));
+        db.Context.Materials.AddRange(
+            NewMaterial("100004", "Four"),
+            NewMaterial("MAT-1", "Legacy"));
+        await db.Context.SaveChangesAsync();
+        var customers = TestFactory.CreateCustomerService(db.Context);
+        var materials = TestFactory.CreateMaterialService(db.Context);
+
+        Assert.Equal("100010", (await customers.GetNextCodeAsync(CancellationToken.None)).Code);
+        Assert.Equal("100005", (await materials.GetNextCodeAsync(CancellationToken.None)).Code);
+    }
+
+    [Fact]
+    public async Task Next_codes_start_at_100001_for_an_empty_catalogue()
+    {
+        using var db = new TestDatabase();
+        var customers = TestFactory.CreateCustomerService(db.Context);
+        var materials = TestFactory.CreateMaterialService(db.Context);
+
+        Assert.Equal("100001", (await customers.GetNextCodeAsync(CancellationToken.None)).Code);
+        Assert.Equal("100001", (await materials.GetNextCodeAsync(CancellationToken.None)).Code);
+    }
+
+    [Fact]
     public async Task Offers_are_ordered_by_issue_month_then_serial_number_ascending_by_default()
     {
         using var db = new TestDatabase();

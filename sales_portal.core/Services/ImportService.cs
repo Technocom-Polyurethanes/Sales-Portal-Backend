@@ -5,10 +5,13 @@ using sales_portal.core.Caching;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
+using sales_portal.core.Jobs;
 using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.core.Services.Import;
+using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
+using sales_portal.domain.Jobs;
 using sales_portal.domain.Models;
 
 namespace sales_portal.core.Services;
@@ -29,6 +32,7 @@ public class ImportService : IImportService
     private readonly IChangeBroadcaster _changes;
     private readonly ICurrentActor? _actor;
     private readonly INotificationPublisher? _publisher;
+    private readonly IJobStore? _jobs;
 
     public ImportService(
         IRepository<ImportBatch> batches,
@@ -40,7 +44,8 @@ public class ImportService : IImportService
         IReferenceDataCache? cache = null,
         IChangeBroadcaster? changes = null,
         INotificationPublisher? publisher = null,
-        ICurrentActor? actor = null)
+        ICurrentActor? actor = null,
+        IJobStore? jobs = null)
     {
         _batches = batches;
         _customers = customers;
@@ -52,6 +57,7 @@ public class ImportService : IImportService
         _changes = changes ?? NoChangeBroadcaster.Instance;
         _actor = actor;
         _publisher = publisher;
+        _jobs = jobs;
     }
 
     public Task<ImportTemplateDto> GetTemplateAsync(
@@ -144,12 +150,84 @@ public class ImportService : IImportService
         };
     }
 
-    public async Task<ImportCommitResultDto> CommitAsync(
+    public Task<ImportCommitResultDto> CommitAsync(
         Guid importId,
+        CancellationToken cancellationToken) =>
+        CommitCoreAsync(importId, null, cancellationToken);
+
+    public Task<ImportCommitResultDto> CommitAsync(
+        Guid importId,
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        CommitCoreAsync(importId, userId, cancellationToken);
+
+    public Task<ImportCommitResultDto> CommitCoreAsync(
+        Guid importId,
+        CancellationToken cancellationToken) =>
+        CommitCoreAsync(importId, null, cancellationToken);
+
+    public async Task<JobAcceptedDto> QueueCommitAsync(
+        Guid importId,
+        Guid userId,
         CancellationToken cancellationToken)
     {
+        if (_jobs is null)
+        {
+            throw new InvalidOperationException("The job queue is not configured.");
+        }
+
         var batch = await _batches.GetByIdAsync(importId)
             ?? throw new NotFoundException("Import not found.");
+
+        if (batch.CreatedByUserId is { } owner && owner != userId)
+        {
+            // Do not reveal another user's import.
+            throw new NotFoundException("Import not found.");
+        }
+
+        if (batch.Status == "Committed")
+        {
+            throw new ConflictException("This import has already been committed.");
+        }
+
+        var job = await _jobs.EnqueueAsync(
+            JobTypes.ImportCommit,
+            JsonSerializer.Serialize(new ImportCommitJobPayload { ImportId = importId }),
+            userId,
+            $"import:{importId}",
+            cancellationToken);
+
+        // Re-submitting an import whose last job failed or was cancelled retries that job instead
+        // of leaving the user stuck on the unique idempotency key.
+        if (job.Status is JobStatuses.Failed or JobStatuses.Cancelled)
+        {
+            job = await _jobs.RetryAsync(job.Id, userId, cancellationToken) ?? job;
+        }
+
+        return new JobAcceptedDto
+        {
+            JobId = job.Id,
+            Status = job.Status,
+            StatusUrl = $"/api/jobs/{job.Id}"
+        };
+    }
+
+    private async Task<ImportCommitResultDto> CommitCoreAsync(
+        Guid importId,
+        Guid? expectedUserId,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await _batches.BeginTransactionAsync(cancellationToken);
+
+        var batch = await _batches.GetByIdAsync(importId)
+            ?? throw new NotFoundException("Import not found.");
+
+        if (expectedUserId is { } requester
+            && batch.CreatedByUserId is { } owner
+            && owner != requester)
+        {
+            throw new NotFoundException("Import not found.");
+        }
 
         if (batch.Status == "Committed")
         {
@@ -225,11 +303,18 @@ public class ImportService : IImportService
         try
         {
             await _batches.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
+            await transaction.RollbackAsync(cancellationToken);
             throw new ConflictException(
                 "The import could not be saved because a code was changed by someone else. Preview the file again.");
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
 
         // A commit can change customers, materials, prices and bank accounts, so every list built from them is stale.

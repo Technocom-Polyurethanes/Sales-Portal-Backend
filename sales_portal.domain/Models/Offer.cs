@@ -36,6 +36,8 @@ namespace sales_portal.domain.Models
         public string Currency { get; set; } = "EGP";
         public DocumentLanguage DocumentLanguage { get; set; } = DocumentLanguage.En;
         public string? Notes { get; set; }
+        /// <summary>User-prefixed replay key for POST create/revise; cleared after the retention window.</summary>
+        public string? IdempotencyKey { get; set; }
         public OfferDeliveryMode DeliveryMode { get; set; } = OfferDeliveryMode.Batches;
         public string? DeliveryText { get; set; }                  // free wording, used only when DeliveryMode is Text
         public string? DeliveryPlace { get; set; }                 // where the goods are handed over, printed as its own block

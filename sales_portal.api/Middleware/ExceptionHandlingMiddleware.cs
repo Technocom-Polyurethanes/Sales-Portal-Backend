@@ -75,6 +75,16 @@ public class ExceptionHandlingMiddleware
                 "Conflict",
                 exception.Message);
         }
+        catch (QueueFullException exception)
+        {
+            context.Response.Headers["Retry-After"] = "30";
+            await WriteProblemAsync(
+                context,
+                StatusCodes.Status429TooManyRequests,
+                "Too Many Requests",
+                exception.Message,
+                extensions: new Dictionary<string, object?> { ["error_code"] = "queue_full" });
+        }
         catch (UnauthorizedException exception)
         {
             await WriteProblemAsync(
@@ -108,7 +118,8 @@ public class ExceptionHandlingMiddleware
         int statusCode,
         string title,
         string? detail,
-        IDictionary<string, string[]>? errors = null)
+        IDictionary<string, string[]>? errors = null,
+        IReadOnlyDictionary<string, object?>? extensions = null)
     {
         ProblemDetails problem = errors is { Count: > 0 }
             ? new ValidationProblemDetails(errors)
@@ -123,6 +134,14 @@ public class ExceptionHandlingMiddleware
         if (!string.IsNullOrWhiteSpace(detail))
         {
             problem.Extensions["message"] = detail;
+        }
+
+        if (extensions is not null)
+        {
+            foreach (var (key, value) in extensions)
+            {
+                problem.Extensions[key] = value;
+            }
         }
 
         return WriteJsonAsync(context, statusCode, problem, "application/problem+json");

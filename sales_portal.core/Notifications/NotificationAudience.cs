@@ -23,6 +23,9 @@ public static class NotificationAudience
             [NotificationTypes.BankCreated] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
             [NotificationTypes.BankDeleted] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
             [NotificationTypes.ImportCommitted] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
+            [NotificationTypes.JobSucceeded] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
+            [NotificationTypes.JobFailed] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
+            [NotificationTypes.JobCancelled] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
             [NotificationTypes.UserCreated] = [UserRole.Admin],
             [NotificationTypes.UserDeactivated] = [UserRole.Admin],
             [NotificationTypes.UserRoleChanged] = [UserRole.Admin]
@@ -34,10 +37,12 @@ public static class NotificationAudience
     public static IReadOnlyList<User> Recipients(
         IEnumerable<User> users,
         string type,
-        Guid? actorUserId) =>
+        Guid? actorUserId,
+        IReadOnlyCollection<Guid>? recipientUserIds = null) =>
         users
             .Where(user => user.IsActive
-                && user.Id != actorUserId
-                && Receives(type, user.Role))
+                && (recipientUserIds is not null
+                    ? recipientUserIds.Contains(user.Id)
+                    : user.Id != actorUserId && Receives(type, user.Role)))
             .ToList();
 }

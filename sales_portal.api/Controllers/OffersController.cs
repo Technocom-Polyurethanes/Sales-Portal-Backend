@@ -103,7 +103,11 @@ public class OffersController : ControllerBase
             return Unauthorized();
         }
 
-        var offer = await _offerService.CreateAsync(request, userId.Value, cancellationToken);
+        var offer = await _offerService.CreateAsync(
+            request,
+            userId.Value,
+            cancellationToken,
+            IdempotencyKey());
         _audit.SetEntity("offer", offer.Id, offer.Reference);
         return CreatedAtAction(nameof(GetOffer), new { id = offer.Id }, offer);
     }
@@ -140,7 +144,11 @@ public class OffersController : ControllerBase
             return Unauthorized();
         }
 
-        var offer = await _offerService.ReviseAsync(id, userId.Value, cancellationToken);
+        var offer = await _offerService.ReviseAsync(
+            id,
+            userId.Value,
+            cancellationToken,
+            IdempotencyKey());
         _audit.SetEntity("offer", offer.Id, offer.Reference);
         return CreatedAtAction(nameof(GetOffer), new { id = offer.Id }, offer);
     }
@@ -197,5 +205,11 @@ public class OffersController : ControllerBase
     {
         var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         return Guid.TryParse(rawId, out var id) ? id : null;
+    }
+
+    private string? IdempotencyKey()
+    {
+        var key = Request.Headers["Idempotency-Key"].ToString();
+        return string.IsNullOrWhiteSpace(key) ? null : key;
     }
 }
