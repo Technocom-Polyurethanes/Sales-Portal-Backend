@@ -11,6 +11,7 @@ using sales_portal.api.Authorization;
 using sales_portal.api.Jobs;
 using sales_portal.api.Middleware;
 using sales_portal.api.Notifications;
+using sales_portal.core.Chat;
 using sales_portal.core.Caching;
 using sales_portal.core.Audit;
 using sales_portal.core.Configuration;
@@ -22,6 +23,7 @@ using sales_portal.core.Notifications;
 using sales_portal.core.Services;
 using sales_portal.domain.Interfaces;
 using sales_portal.infrastructure;
+using sales_portal.infrastructure.Chat;
 using sales_portal.infrastructure.Contexts;
 using sales_portal.infrastructure.Jobs;
 
@@ -126,6 +128,9 @@ builder.Services.AddScoped<IOfferDocumentBuilder, OfferDocumentBuilder>();
 builder.Services.AddScoped<IOfferService, OfferService>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddScoped<IChatStore, PostgresChatStore>();
+builder.Services.AddSingleton<IChatPresenceTracker, ChatPresenceTracker>();
 
 // Durable background jobs: Postgres is the queue, one recovery loop and a bounded worker pool.
 builder.Services
