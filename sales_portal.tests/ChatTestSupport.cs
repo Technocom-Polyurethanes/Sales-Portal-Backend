@@ -56,8 +56,8 @@ internal sealed class InMemoryChatStore : IChatStore
     }
 
     public async Task<ChatConversation> AppendMessageAsync(
-        ChatMessage message, Guid? attachAttachmentId, DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        ChatMessage message, Guid? attachAttachmentId, IReadOnlyCollection<Guid> offerIds,
+        DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         if (await _db.ChatMessages.AnyAsync(
             m => m.SenderId == message.SenderId && m.ClientMessageId == message.ClientMessageId,
@@ -75,6 +75,10 @@ internal sealed class InMemoryChatStore : IChatStore
         message.Seq = conversation.LastSeq;
         message.CreatedAt = now;
         _db.ChatMessages.Add(message);
+        foreach (var offerId in offerIds.Distinct())
+        {
+            _db.ChatMessageOffers.Add(new ChatMessageOffer { MessageId = message.Id, OfferId = offerId });
+        }
 
         var sender = await _db.ChatParticipants.FirstAsync(
             p => p.ConversationId == message.ConversationId && p.UserId == message.SenderId,
@@ -163,6 +167,29 @@ internal sealed class InMemoryChatStore : IChatStore
             .Where(p => p.UserId == userId)
             .Select(p => p.ConversationId)
             .ToListAsync(cancellationToken);
+
+    public async Task<Dictionary<Guid, List<ChatMentionedOffer>>> GetMentionsAsync(
+        IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0) return new();
+
+        var rows = await (from link in _db.ChatMessageOffers.AsNoTracking()
+                          join offer in _db.Offers on link.OfferId equals offer.Id
+                          join customer in _db.Customers on offer.CustomerId equals customer.Id
+                          where messageIds.Contains(link.MessageId)
+                          select new ChatMentionedOffer
+                          {
+                              MessageId = link.MessageId,
+                              OfferId = offer.Id,
+                              Reference = offer.Reference,
+                              CustomerName = customer.Name
+                          })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(row => row.MessageId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+    }
 }
 
 internal sealed class RecordingChatNotifier : IChatNotifier
@@ -310,8 +337,30 @@ internal static class ChatTestFactory
         return user;
     }
 
-    public static (ChatService Service, InMemoryChatStore Store, ChatPresenceTracker Presence) Create(
-        AppDbContext context, IChatNotifier? notifier = null)
+    public static Offer AddOffer(AppDbContext context, string reference, string customerName)
+    {
+        var customer = new Customer
+        {
+            CustomerCode = $"C-{Guid.NewGuid().ToString("N")[..6]}",
+            Name = customerName,
+            Address = "Address",
+            DefaultCurrency = "EGP"
+        };
+        context.Customers.Add(customer);
+        var offer = new Offer
+        {
+            Reference = reference,
+            CustomerId = customer.Id,
+            RootOfferId = Guid.NewGuid(),
+            IssueDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            DueDate = DateOnly.FromDateTime(DateTime.UtcNow)
+        };
+        context.Offers.Add(offer);
+        context.SaveChanges();
+        return offer;
+    }
+
+    public static (ChatService Service, InMemoryChatStore Store, ChatPresenceTracker Presence) Create(        AppDbContext context, IChatNotifier? notifier = null)
     {
         var store = new InMemoryChatStore(context);
         var presence = new ChatPresenceTracker(TimeSpan.FromMilliseconds(20));
@@ -320,6 +369,7 @@ internal static class ChatTestFactory
             new Repository<ChatConversation>(context),
             new Repository<ChatMessage>(context),
             new Repository<ChatAttachment>(context),
+            new Repository<Offer>(context),
             store,
             presence,
             notifier);

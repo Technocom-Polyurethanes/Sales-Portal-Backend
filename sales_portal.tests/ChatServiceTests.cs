@@ -85,6 +85,112 @@ public class ChatServiceTests
     }
 
     [Fact]
+    public async Task Offers_mentioned_are_saved_and_returned_in_history()
+    {
+        using var db = new TestDatabase();
+        var (service, _, _) = ChatTestFactory.Create(db.Context);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+        var first = ChatTestFactory.AddOffer(db.Context, "Loc/0001-2026/YL/JD", "Cairo Customer");
+        var second = ChatTestFactory.AddOffer(db.Context, "Int/0002-2026/YL/JD", "Alexandria Customer");
+
+        var sent = await service.SendMessageAsync(me.Id, new SendMessageRequestDto
+        {
+            RecipientUserId = peer.Id,
+            ClientMessageId = Guid.NewGuid(),
+            Kind = "text",
+            Body = "See these offers",
+            OfferIds = new List<Guid> { first.Id, second.Id }
+        }, default);
+
+        Assert.Equal(2, sent.Message.Offers.Count);
+        Assert.Contains(sent.Message.Offers, offer => offer.Reference == first.Reference && offer.CustomerName == "Cairo Customer");
+
+        var history = await service.GetMessagesAsync(
+            peer.Id, sent.Conversation.Id, null, null, 30, default);
+        var stored = Assert.Single(history.Items);
+        Assert.Equal(2, stored.Offers.Count);
+        Assert.Equal(
+            new[] { first.Reference, second.Reference }.OrderBy(value => value),
+            stored.Offers.Select(offer => offer.Reference).OrderBy(value => value));
+    }
+
+    [Fact]
+    public async Task A_message_may_only_mention_offers_and_at_most_five()
+    {
+        using var db = new TestDatabase();
+        var (service, _, _) = ChatTestFactory.Create(db.Context);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+        var offer = ChatTestFactory.AddOffer(db.Context, "Loc/0003-2026/YL/JD", "Customer");
+
+        var onlyOffer = await service.SendMessageAsync(me.Id, new SendMessageRequestDto
+        {
+            RecipientUserId = peer.Id,
+            ClientMessageId = Guid.NewGuid(),
+            Kind = "text",
+            OfferIds = new List<Guid> { offer.Id }
+        }, default);
+        Assert.Null(onlyOffer.Message.Body);
+        Assert.Single(onlyOffer.Message.Offers);
+
+        var unknown = await Assert.ThrowsAsync<ChatException>(() => service.SendMessageAsync(
+            me.Id,
+            new SendMessageRequestDto
+            {
+                RecipientUserId = peer.Id,
+                ClientMessageId = Guid.NewGuid(),
+                Kind = "text",
+                Body = "hi",
+                OfferIds = new List<Guid> { Guid.NewGuid() }
+            },
+            default));
+        Assert.Equal(404, unknown.StatusCode);
+        Assert.Equal("chat.offer_not_found", unknown.Code);
+
+        var tooMany = await Assert.ThrowsAsync<ChatException>(() => service.SendMessageAsync(
+            me.Id,
+            new SendMessageRequestDto
+            {
+                RecipientUserId = peer.Id,
+                ClientMessageId = Guid.NewGuid(),
+                Kind = "text",
+                Body = "hi",
+                OfferIds = Enumerable.Range(0, ChatService.MaxMentionedOffers + 1)
+                    .Select(_ => Guid.NewGuid())
+                    .ToList()
+            },
+            default));
+        Assert.Equal("chat.too_many_offers", tooMany.Code);
+    }
+
+    [Fact]
+    public async Task Retrying_a_send_returns_the_same_mentions()
+    {
+        using var db = new TestDatabase();
+        var (service, _, _) = ChatTestFactory.Create(db.Context);
+        var me = ChatTestFactory.AddUser(db.Context, "Me User");
+        var peer = ChatTestFactory.AddUser(db.Context, "Peer User");
+        var offer = ChatTestFactory.AddOffer(db.Context, "Loc/0004-2026/YL/JD", "Customer");
+
+        var request = new SendMessageRequestDto
+        {
+            RecipientUserId = peer.Id,
+            ClientMessageId = Guid.NewGuid(),
+            Kind = "text",
+            Body = "retry me",
+            OfferIds = new List<Guid> { offer.Id }
+        };
+
+        var first = await service.SendMessageAsync(me.Id, request, default);
+        var retry = await service.SendMessageAsync(me.Id, request, default);
+
+        Assert.Equal(first.Message.Id, retry.Message.Id);
+        Assert.Equal(offer.Id, Assert.Single(retry.Message.Offers).Id);
+        Assert.Single(db.Context.ChatMessageOffers);
+    }
+
+    [Fact]
     public async Task Unread_counts_and_watermarks_never_go_backwards()
     {
         using var db = new TestDatabase();

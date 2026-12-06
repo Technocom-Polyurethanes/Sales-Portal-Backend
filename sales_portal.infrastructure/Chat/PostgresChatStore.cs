@@ -49,8 +49,8 @@ public sealed class PostgresChatStore : IChatStore
     }
 
     public async Task<ChatConversation> AppendMessageAsync(
-        ChatMessage message, Guid? attachAttachmentId, DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        ChatMessage message, Guid? attachAttachmentId, IReadOnlyCollection<Guid> offerIds,
+        DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
 
@@ -80,6 +80,17 @@ public sealed class PostgresChatStore : IChatStore
             await transaction.RollbackAsync(cancellationToken);
             _db.Entry(message).State = EntityState.Detached;
             throw new DuplicateChatMessageException();
+        }
+
+        if (offerIds.Count > 0)
+        {
+            _db.ChatMessageOffers.AddRange(
+                offerIds.Distinct().Select(offerId => new ChatMessageOffer
+                {
+                    MessageId = message.Id,
+                    OfferId = offerId
+                }));
+            await _db.SaveChangesAsync(cancellationToken);
         }
 
         // The sender has seen their own message: unread stays last_seq - last_read_seq for both.
@@ -185,4 +196,27 @@ public sealed class PostgresChatStore : IChatStore
             .Where(p => p.UserId == userId)
             .Select(p => p.ConversationId)
             .ToListAsync(cancellationToken);
+
+    public async Task<Dictionary<Guid, List<ChatMentionedOffer>>> GetMentionsAsync(
+        IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0) return new();
+
+        var rows = await (from link in _db.ChatMessageOffers.AsNoTracking()
+                          join offer in _db.Offers on link.OfferId equals offer.Id
+                          join customer in _db.Customers on offer.CustomerId equals customer.Id
+                          where messageIds.Contains(link.MessageId)
+                          select new ChatMentionedOffer
+                          {
+                              MessageId = link.MessageId,
+                              OfferId = offer.Id,
+                              Reference = offer.Reference,
+                              CustomerName = customer.Name
+                          })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(row => row.MessageId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+    }
 }

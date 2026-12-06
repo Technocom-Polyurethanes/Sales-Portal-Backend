@@ -23,8 +23,8 @@ public interface IChatStore
     /// (sender, client message id) pair already exists.
     /// </summary>
     Task<ChatConversation> AppendMessageAsync(
-        ChatMessage message, Guid? attachAttachmentId, DateTimeOffset now,
-        CancellationToken cancellationToken = default);
+        ChatMessage message, Guid? attachAttachmentId, IReadOnlyCollection<Guid> offerIds,
+        DateTimeOffset now, CancellationToken cancellationToken = default);
 
     /// <summary>Stamps the peer's messages up to <paramref name="upToSeq"/> as delivered.</summary>
     Task<int> MarkDeliveredAsync(
@@ -44,4 +44,8 @@ public interface IChatStore
 
     Task<IReadOnlyList<Guid>> GetConversationIdsForUserAsync(
         Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Offer mentions of the given messages, keyed by message id.</summary>
+    Task<Dictionary<Guid, List<ChatMentionedOffer>>> GetMentionsAsync(
+        IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken = default);
 }

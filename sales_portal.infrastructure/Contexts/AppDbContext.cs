@@ -31,6 +31,7 @@ public class AppDbContext : DbContext
     public DbSet<ChatPurgeJob> ChatPurgeJobs => Set<ChatPurgeJob>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<AnnouncementReceipt> AnnouncementReceipts => Set<AnnouncementReceipt>();
+    public DbSet<ChatMessageOffer> ChatMessageOffers => Set<ChatMessageOffer>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

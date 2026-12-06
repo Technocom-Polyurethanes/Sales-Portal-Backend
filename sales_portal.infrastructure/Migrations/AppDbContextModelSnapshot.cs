@@ -646,6 +646,25 @@ namespace sales_portal.infrastructure.Migrations
                     b.ToTable("chat_messages", (string)null);
                 });
 
+            modelBuilder.Entity("sales_portal.domain.Models.ChatMessageOffer", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("offer_id");
+
+                    b.HasKey("MessageId", "OfferId")
+                        .HasName("pk_chat_message_offers");
+
+                    b.HasIndex("OfferId")
+                        .HasDatabaseName("ix_chat_message_offers_offer_id");
+
+                    b.ToTable("chat_message_offers", (string)null);
+                });
+
             modelBuilder.Entity("sales_portal.domain.Models.ChatParticipant", b =>
                 {
                     b.Property<Guid>("ConversationId")
@@ -1882,6 +1901,16 @@ namespace sales_portal.infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_chat_messages_chat_conversations_conversation_id");
+                });
+
+            modelBuilder.Entity("sales_portal.domain.Models.ChatMessageOffer", b =>
+                {
+                    b.HasOne("sales_portal.domain.Models.ChatMessage", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_message_offers_chat_messages_message_id");
                 });
 
             modelBuilder.Entity("sales_portal.domain.Models.ChatParticipant", b =>

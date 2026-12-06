@@ -86,7 +86,7 @@ public class ChatStorePostgresTests
             {
                 var sender = new PostgresChatStore(context);
                 return Task.Run(() => sender.AppendMessageAsync(
-                    Message(conversation.Id, user, Guid.NewGuid()), null, DateTimeOffset.UtcNow));
+                    Message(conversation.Id, user, Guid.NewGuid()), null, [], DateTimeOffset.UtcNow));
             }).ToList();
 
             var results = await Task.WhenAll(sends);
@@ -114,10 +114,10 @@ public class ChatStorePostgresTests
         var clientId = Guid.NewGuid();
 
         await store.AppendMessageAsync(
-            Message(conversation.Id, user, clientId), null, DateTimeOffset.UtcNow);
+            Message(conversation.Id, user, clientId), null, [], DateTimeOffset.UtcNow);
 
         await Assert.ThrowsAsync<DuplicateChatMessageException>(() => store.AppendMessageAsync(
-            Message(conversation.Id, user, clientId), null, DateTimeOffset.UtcNow));
+            Message(conversation.Id, user, clientId), null, [], DateTimeOffset.UtcNow));
 
         var stored = await context.ChatConversations.AsNoTracking()
             .SingleAsync(c => c.Id == conversation.Id);
@@ -138,9 +138,9 @@ public class ChatStorePostgresTests
             user, peer, DateTimeOffset.UtcNow);
 
         await store.AppendMessageAsync(
-            Message(conversation.Id, user, Guid.NewGuid()), null, DateTimeOffset.UtcNow);
+            Message(conversation.Id, user, Guid.NewGuid()), null, [], DateTimeOffset.UtcNow);
         await store.AppendMessageAsync(
-            Message(conversation.Id, user, Guid.NewGuid()), null, DateTimeOffset.UtcNow);
+            Message(conversation.Id, user, Guid.NewGuid()), null, [], DateTimeOffset.UtcNow);
 
         var now = DateTimeOffset.UtcNow;
         await store.MarkReadAsync(conversation.Id, peer, 2, now);

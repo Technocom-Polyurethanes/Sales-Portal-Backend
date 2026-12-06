@@ -137,8 +137,25 @@ public class AnnouncementConfiguration : IEntityTypeConfiguration<Announcement>
     }
 }
 
-public class AnnouncementReceiptConfiguration : IEntityTypeConfiguration<AnnouncementReceipt>
+public class ChatMessageOfferConfiguration : IEntityTypeConfiguration<ChatMessageOffer>
 {
+    public void Configure(EntityTypeBuilder<ChatMessageOffer> builder)
+    {
+        builder.ToTable("chat_message_offers");
+        builder.HasKey(link => new { link.MessageId, link.OfferId });
+
+        builder.HasOne<ChatMessage>()
+            .WithMany()
+            .HasForeignKey(link => link.MessageId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // The offer side has no foreign key on purpose: deleting an offer must not fail because
+        // a chat message mentioned it, and the bubble then shows the missing offer gracefully.
+        builder.HasIndex(link => link.OfferId);
+    }
+}
+
+public class AnnouncementReceiptConfiguration : IEntityTypeConfiguration<AnnouncementReceipt>{
     public void Configure(EntityTypeBuilder<AnnouncementReceipt> builder)
     {
         builder.ToTable("announcement_receipts");

@@ -16,6 +16,7 @@ namespace sales_portal.core.Services;
 public class ChatService : IChatService
 {
     public const int MaxBodyLength = 4000;
+    public const int MaxMentionedOffers = 5;
     public const int DefaultPageSize = 30;
     public const int MaxPageSize = 100;
 
@@ -23,6 +24,7 @@ public class ChatService : IChatService
     private readonly IRepository<ChatConversation> _conversations;
     private readonly IRepository<ChatMessage> _messages;
     private readonly IRepository<ChatAttachment> _attachments;
+    private readonly IRepository<Offer> _offers;
     private readonly IChatStore _store;
     private readonly IChatPresenceTracker _presence;
     private readonly IChatNotifier _notifier;
@@ -32,6 +34,7 @@ public class ChatService : IChatService
         IRepository<ChatConversation> conversations,
         IRepository<ChatMessage> messages,
         IRepository<ChatAttachment> attachments,
+        IRepository<Offer> offers,
         IChatStore store,
         IChatPresenceTracker presence,
         IChatNotifier? notifier = null)
@@ -40,6 +43,7 @@ public class ChatService : IChatService
         _conversations = conversations;
         _messages = messages;
         _attachments = attachments;
+        _offers = offers;
         _store = store;
         _presence = presence;
         _notifier = notifier ?? NoChatNotifier.Instance;
@@ -131,9 +135,10 @@ public class ChatService : IChatService
         }
 
         var attachments = await LoadAttachmentsAsync(page, cancellationToken);
+        var mentions = await LoadMentionsAsync(page.Select(message => message.Id), cancellationToken);
         return new MessagesPageDto
         {
-            Items = page.Select(message => MapMessage(message, me, attachments)).ToList(),
+            Items = page.Select(message => MapMessage(message, me, attachments, mentions)).ToList(),
             HasMore = hasMore
         };
     }
@@ -143,13 +148,23 @@ public class ChatService : IChatService
     {
         var kind = ParseKind(request.Kind);
         var body = request.Body?.Trim();
+        var offerIds = (request.OfferIds ?? [])
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        if (offerIds.Count > MaxMentionedOffers)
+        {
+            throw new ChatException(400, "chat.too_many_offers",
+                $"A message may mention at most {MaxMentionedOffers} offers.");
+        }
+
         if (body is { Length: > MaxBodyLength })
         {
             throw new ChatException(400, "chat.message_too_long",
                 $"A message may be at most {MaxBodyLength} characters.");
         }
 
-        if (request.AttachmentId is null && string.IsNullOrEmpty(body))
+        if (request.AttachmentId is null && offerIds.Count == 0 && string.IsNullOrEmpty(body))
         {
             throw new ChatException(400, "chat.empty_message", "The message is empty.");
         }
@@ -233,6 +248,16 @@ public class ChatService : IChatService
                 "An image or document message needs an attachment.");
         }
 
+        if (offerIds.Count > 0)
+        {
+            var found = await _offers.GetAll().AsNoTracking()
+                .CountAsync(offer => offerIds.Contains(offer.Id), cancellationToken);
+            if (found != offerIds.Count)
+            {
+                throw new ChatException(404, "chat.offer_not_found", "One of the offers was not found.");
+            }
+        }
+
         // Only now, with every check passed, is the conversation created: an empty thread must
         // never appear in either user's list because a send was rejected.
         if (conversation is null)
@@ -254,7 +279,7 @@ public class ChatService : IChatService
         try
         {
             conversation = await _store.AppendMessageAsync(
-                message, attachment?.Id, DateTimeOffset.UtcNow, cancellationToken);
+                message, attachment?.Id, offerIds, DateTimeOffset.UtcNow, cancellationToken);
         }
         catch (DuplicateChatMessageException)
         {
@@ -274,7 +299,8 @@ public class ChatService : IChatService
         var attachmentMap = attachment is null
             ? new Dictionary<Guid, ChatAttachment>()
             : new Dictionary<Guid, ChatAttachment> { [attachment.Id] = attachment };
-        var messageDto = MapMessage(message, me, attachmentMap);
+        var mentions = await LoadMentionsAsync(new[] { message.Id }, cancellationToken);
+        var messageDto = MapMessage(message, me, attachmentMap, mentions);
 
         // One summary per recipient: unread and watermark fields are relative to the viewer.
         var mine = (await BuildSummariesAsync(
@@ -367,10 +393,11 @@ public class ChatService : IChatService
             new List<ChatConversation> { conversation }, me, cancellationToken)).First();
         var attachments = await LoadAttachmentsAsync(
             new[] { message }, cancellationToken);
+        var mentions = await LoadMentionsAsync(new[] { message.Id }, cancellationToken);
 
         return new SendMessageResponseDto
         {
-            Message = MapMessage(message, me, attachments),
+            Message = MapMessage(message, me, attachments, mentions),
             Conversation = summary
         };
     }
@@ -460,8 +487,25 @@ public class ChatService : IChatService
             .ToDictionaryAsync(attachment => attachment.Id, cancellationToken);
     }
 
+    private async Task<Dictionary<Guid, List<ChatMessageOfferDto>>> LoadMentionsAsync(
+        IEnumerable<Guid> messageIds, CancellationToken cancellationToken)
+    {
+        var mentions = await _store.GetMentionsAsync(messageIds.ToList(), cancellationToken);
+        return mentions.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Select(offer => new ChatMessageOfferDto
+            {
+                Id = offer.OfferId,
+                Reference = offer.Reference,
+                CustomerName = offer.CustomerName
+            }).ToList());
+    }
+
     private static MessageDto MapMessage(
-        ChatMessage message, Guid me, IReadOnlyDictionary<Guid, ChatAttachment> attachments)
+        ChatMessage message,
+        Guid me,
+        IReadOnlyDictionary<Guid, ChatAttachment> attachments,
+        IReadOnlyDictionary<Guid, List<ChatMessageOfferDto>> mentions)
     {
         ChatAttachmentDto? attachmentDto = null;
         if (message.AttachmentId is { } attachmentId && attachments.TryGetValue(attachmentId, out var attachment))
@@ -480,6 +524,9 @@ public class ChatService : IChatService
             Kind = KindName(message.Kind),
             Body = message.Body,
             Attachment = attachmentDto,
+            Offers = mentions.TryGetValue(message.Id, out var offerList)
+                ? offerList
+                : new List<ChatMessageOfferDto>(),
             CreatedAt = message.CreatedAt,
             DeliveredAt = mine ? message.DeliveredAt : null,
             ReadAt = mine ? message.ReadAt : null

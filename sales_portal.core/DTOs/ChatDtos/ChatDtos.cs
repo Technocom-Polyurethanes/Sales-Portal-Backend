@@ -54,6 +54,14 @@ public class ChatAttachmentDto
     public bool Purged { get; set; }
 }
 
+/// <summary>An offer mentioned by a message: enough to show a chip and navigate to it.</summary>
+public class ChatMessageOfferDto
+{
+    public Guid Id { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+}
+
 public class MessageDto
 {
     public Guid Id { get; set; }
@@ -64,6 +72,7 @@ public class MessageDto
     public string Kind { get; set; } = "text";
     public string? Body { get; set; }
     public ChatAttachmentDto? Attachment { get; set; }
+    public List<ChatMessageOfferDto> Offers { get; set; } = new();
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
@@ -83,6 +92,9 @@ public class SendMessageRequestDto
     public string Kind { get; set; } = "text";
     public string? Body { get; set; }
     public Guid? AttachmentId { get; set; }
+
+    /// <summary>Offers mentioned by the message (at most five).</summary>
+    public List<Guid>? OfferIds { get; set; }
 }
 
 public class SendMessageResponseDto
