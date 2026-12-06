@@ -131,6 +131,7 @@ builder.Services.AddScoped<IUserService, UserService>();
 builder.Services
     .AddOptions<JobOptions>()
     .Bind(builder.Configuration.GetSection(JobOptions.SectionName));
+builder.Services.AddSingleton<ExportFileStore>();
 builder.Services.AddScoped<IJobStore, BackgroundJobStore>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IJobHandler, ImportCommitJobHandler>();

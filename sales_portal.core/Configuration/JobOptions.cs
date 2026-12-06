@@ -15,5 +15,7 @@ public class JobOptions
     public long MaxUploadBytes { get; set; } = 5 * 1024 * 1024;
     public int MaxQueueDepthPerUser { get; set; } = 20;
     public int RetentionDays { get; set; } = 30;
+    public string ExportDirectory { get; set; } = Path.Combine(Path.GetTempPath(), "sales-portal-exports");
+    public int ExportFileRetentionHours { get; set; } = 24;
     public bool QueueImportCommit { get; set; }
 }

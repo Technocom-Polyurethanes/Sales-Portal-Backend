@@ -203,6 +203,33 @@ internal sealed record SeededBasics(
     Customer Customer,
     PaymentTerm PaymentTerm);
 
+/// <summary>A throwaway folder under the OS temp directory, removed on dispose.</summary>
+internal sealed class TempDirectory : IDisposable
+{
+    public TempDirectory()
+    {
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sales-portal-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path);
+    }
+
+    public string Path { get; }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort: a locked file must not fail a test run.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
 internal static class ImportTestFiles
 {
     public static MemoryStream Csv(string text) => new(System.Text.Encoding.UTF8.GetBytes(text));
