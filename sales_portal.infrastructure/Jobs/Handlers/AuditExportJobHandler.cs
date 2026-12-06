@@ -12,11 +12,12 @@ using sales_portal.infrastructure.Contexts;
 namespace sales_portal.infrastructure.Jobs.Handlers;
 
 /// <summary>
-/// Runs an audit export as a background job. The export streams CSV to a temporary file,
-/// then stores the file path in the job result for the user to download.
+/// Runs an audit export as a background job. The export streams CSV to a temp file in the
+/// export folder and renames it into place; the result carries only safe facts.
 /// </summary>
 public sealed class AuditExportJobHandler(
-    AppDbContext db) : IJobHandler
+    AppDbContext db,
+    ExportFileStore exportFiles) : IJobHandler
 {
     public string Type => JobTypes.AuditExport;
 
@@ -60,57 +61,68 @@ public sealed class AuditExportJobHandler(
 
         await progress.ReportAsync(10, $"Exporting {rowCount} rows...", cancellationToken);
 
-        // Stream the CSV to a temporary file
-        var tempPath = Path.Combine(Path.GetTempPath(), $"audit-export-{job.Id}.csv");
+        // Stream the CSV to a temp file in the export folder, then rename it into place.
+        exportFiles.EnsureDirectory();
+        var tempPath = exportFiles.TempPathFor(job.Id);
         int exported = 0;
-        await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        try
         {
-            var bom = new byte[] { 0xEF, 0xBB, 0xBF };
-            await fileStream.WriteAsync(bom, cancellationToken);
-            await using var writer = new StreamWriter(fileStream, new UTF8Encoding(false), 4096, leaveOpen: true);
-            await writer.WriteLineAsync(
-                "occurred_at,actor,action,category,outcome,entity,description,path,status_code,duration_ms,user_agent");
-
-            await foreach (var row in query.Take(ExportCap).AsAsyncEnumerable().WithCancellation(cancellationToken))
+            await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                await writer.WriteLineAsync(string.Join(',', new[]
-                {
-                    Escape(row.OccurredAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
-                    Escape(row.ActorUsername),
-                    Escape(row.Action),
-                    Escape(row.Category),
-                    Escape(row.Outcome),
-                    Escape(row.EntityLabel ?? row.EntityType),
-                    Escape(row.Description),
-                    Escape(row.Path),
-                    row.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    row.DurationMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
-                    Escape(row.UserAgent)
-                }));
+                var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+                await fileStream.WriteAsync(bom, cancellationToken);
+                await using var writer = new StreamWriter(fileStream, new UTF8Encoding(false), 4096, leaveOpen: true);
+                await writer.WriteLineAsync(
+                    "occurred_at,actor,action,category,outcome,entity,description,path,status_code,duration_ms,user_agent");
 
-                exported++;
-                if (exported % 100 == 0)
+                await foreach (var row in query.Take(ExportCap).AsAsyncEnumerable().WithCancellation(cancellationToken))
                 {
-                    await progress.ReportAsync(
-                        10 + (int)(80 * (double)exported / rowCount),
-                        $"Exported {exported} of {rowCount} rows...",
-                        cancellationToken);
+                    await writer.WriteLineAsync(string.Join(',', new[]
+                    {
+                        Escape(row.OccurredAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
+                        Escape(row.ActorUsername),
+                        Escape(row.Action),
+                        Escape(row.Category),
+                        Escape(row.Outcome),
+                        Escape(row.EntityLabel ?? row.EntityType),
+                        Escape(row.Description),
+                        Escape(row.Path),
+                        row.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        row.DurationMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+                        Escape(row.UserAgent)
+                    }));
+
+                    exported++;
+                    if (exported % 100 == 0)
+                    {
+                        await progress.ReportAsync(
+                            10 + (int)(80 * (double)exported / rowCount),
+                            $"Exported {exported} of {rowCount} rows...",
+                            cancellationToken);
+                    }
                 }
+
+                await writer.FlushAsync(cancellationToken);
             }
 
-            await writer.FlushAsync(cancellationToken);
+            exportFiles.Commit(job.Id, tempPath);
+        }
+        finally
+        {
+            // A failed or cancelled run must not leave a half-written file behind.
+            if (File.Exists(tempPath)) File.Delete(tempPath);
         }
 
         await progress.ReportAsync(95, "Finalizing the export.", cancellationToken);
 
-        // Store the file path in the job result
+        // Only safe facts: the download derives the path from the job id.
         var result = new
         {
-            filePath = tempPath,
-            fileName = $"audit-log-{DateTimeOffset.UtcNow:yyyyMMdd-HHmm}.csv",
+            fileName = ExportFileStore.FileName(job.Id),
             rowCount = exported,
             totalMatched = matched,
-            cap = ExportCap
+            cap = ExportCap,
+            truncated = matched > ExportCap
         };
 
         return result;
