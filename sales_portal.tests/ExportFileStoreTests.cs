@@ -13,8 +13,9 @@ public class ExportFileStoreTests
         using var temp = new TempDirectory();
         var exports = Path.Combine(temp.Path, "exports");
         Directory.CreateDirectory(exports);
-        var old = Write(exports, "old.csv", DateTime.UtcNow.AddHours(-25));
-        var fresh = Write(exports, "fresh.csv", DateTime.UtcNow.AddHours(-1));
+        var old = Write(exports, "audit-export-old.csv", DateTime.UtcNow.AddHours(-25));
+        var fresh = Write(exports, "audit-export-fresh.csv", DateTime.UtcNow.AddHours(-1));
+        var unrelated = Write(exports, "notes.txt", DateTime.UtcNow.AddHours(-25));
         var outside = Write(temp.Path, "outside.csv", DateTime.UtcNow.AddHours(-25));
 
         var deleted = Store(exports).SweepExpired(DateTimeOffset.UtcNow);
@@ -22,6 +23,7 @@ public class ExportFileStoreTests
         Assert.Equal(1, deleted);
         Assert.False(File.Exists(old));
         Assert.True(File.Exists(fresh));
+        Assert.True(File.Exists(unrelated));
         Assert.True(File.Exists(outside));
     }
 

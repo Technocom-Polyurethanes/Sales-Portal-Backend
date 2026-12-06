@@ -19,8 +19,6 @@ public sealed class ExportFileStore(
 
     private readonly JobOptions _options = options.Value;
 
-    public string Directory => _options.ExportDirectory;
-
     public static string FileName(Guid jobId) => $"audit-export-{jobId:N}.csv";
 
     public string PathFor(Guid jobId) => Path.Combine(_options.ExportDirectory, FileName(jobId));
@@ -56,9 +54,12 @@ public sealed class ExportFileStore(
         }
     }
 
-    /// <summary>Deletes expired files in the export folder. Returns how many were removed.</summary>
+    /// <summary>
+    /// Deletes expired files in the export folder. Only this app's export names are touched,
+    /// so a misconfigured folder can never wipe unrelated files.
+    /// </summary>
     public int SweepExpired(DateTimeOffset now) =>
-        Sweep(_options.ExportDirectory, now, _ => true);
+        Sweep(_options.ExportDirectory, now, name => name.StartsWith("audit-export-", StringComparison.Ordinal));
 
     /// <summary>
     /// Deletes old files left in <paramref name="directory"/> (the OS temp folder by default)
