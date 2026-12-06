@@ -2,13 +2,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using sales_portal.core.Configuration;
 using sales_portal.core.Jobs;
+using sales_portal.domain.Enums;
+using sales_portal.domain.Jobs;
 using sales_portal.infrastructure.Contexts;
+using sales_portal.infrastructure.Jobs;
 
 namespace sales_portal.api.Jobs;
 
 /// <summary>
-/// Deletes old terminal jobs and clears stale offer idempotency keys. Both are safe to lose:
-/// the keys only need to outlive a client's retry window.
+/// Deletes old terminal jobs (and their export files), expires export files on a shorter
+/// clock, and clears stale offer idempotency keys. All of it is safe to lose: the keys only
+/// need to outlive a client's retry window.
 /// </summary>
 public sealed class JobRetentionService : BackgroundService
 {
@@ -18,15 +22,18 @@ public sealed class JobRetentionService : BackgroundService
 
     private readonly IServiceScopeFactory _scopes;
     private readonly JobOptions _options;
+    private readonly ExportFileStore _files;
     private readonly ILogger<JobRetentionService> _logger;
 
     public JobRetentionService(
         IServiceScopeFactory scopes,
         IOptions<JobOptions> options,
+        ExportFileStore files,
         ILogger<JobRetentionService> logger)
     {
         _scopes = scopes;
         _options = options.Value;
+        _files = files;
         _logger = logger;
     }
 
@@ -34,6 +41,12 @@ public sealed class JobRetentionService : BackgroundService
     {
         try
         {
+            await Task.Yield();
+
+            // Expired files go first, including the ones the old handler left in the temp folder.
+            _files.SweepExpired(DateTimeOffset.UtcNow);
+            _files.SweepLegacy(DateTimeOffset.UtcNow);
+
             await Task.Delay(StartupDelay, stoppingToken);
             await CleanupAsync(stoppingToken);
 
@@ -49,23 +62,44 @@ public sealed class JobRetentionService : BackgroundService
         }
     }
 
-    private async Task CleanupAsync(CancellationToken cancellationToken)
+    public async Task CleanupAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var before = DateTimeOffset.UtcNow.AddDays(-Math.Max(1, _options.RetentionDays));
+            var now = DateTimeOffset.UtcNow;
+            var before = now.AddDays(-Math.Max(1, _options.RetentionDays));
+            _files.SweepExpired(now);
+
             using var scope = _scopes.CreateScope();
 
             var store = scope.ServiceProvider.GetRequiredService<IJobStore>();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var jobs = 0;
             while (true)
             {
+                // Read the ids first: a set-based delete does not return the rows it removed.
+                var expiredExports = await db.BackgroundJobs
+                    .Where(job => job.Type == JobTypes.AuditExport
+                        && job.FinishedAt != null
+                        && job.FinishedAt < before
+                        && (job.Status == JobStatuses.Succeeded
+                            || job.Status == JobStatuses.Failed
+                            || job.Status == JobStatuses.Cancelled))
+                    .OrderBy(job => job.FinishedAt)
+                    .Take(BatchSize)
+                    .Select(job => job.Id)
+                    .ToListAsync(cancellationToken);
+
                 var deleted = await store.PurgeAsync(before, BatchSize, cancellationToken);
+                foreach (var id in expiredExports)
+                {
+                    _files.Delete(id);
+                }
+
                 if (deleted == 0) break;
                 jobs += deleted;
             }
 
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var keys = db.Database.IsNpgsql()
                 ? await db.Database.ExecuteSqlInterpolatedAsync(
                     $"""
