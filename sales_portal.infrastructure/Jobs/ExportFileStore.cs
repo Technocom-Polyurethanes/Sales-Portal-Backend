@@ -23,19 +23,24 @@ public sealed class ExportFileStore(
 
     public string PathFor(Guid jobId) => Path.Combine(_options.ExportDirectory, FileName(jobId));
 
-    public string TempPathFor(Guid jobId) => PathFor(jobId) + ".tmp";
+    /// <summary>A per-run temp name, so a recovered duplicate run cannot delete another run's file.</summary>
+    public string NewTempPath(Guid jobId) => $"{PathFor(jobId)}.{Guid.NewGuid():N}.tmp";
 
     public void EnsureDirectory()
     {
-        if (System.IO.Directory.Exists(_options.ExportDirectory)) return;
+        var directory = _options.ExportDirectory;
+        System.IO.Directory.CreateDirectory(directory);
+        if (OperatingSystem.IsWindows()) return;
 
-        System.IO.Directory.CreateDirectory(_options.ExportDirectory);
-        if (!OperatingSystem.IsWindows())
+        // /tmp is shared: never trust a pre-created directory or a symlink planted there.
+        if (new DirectoryInfo(directory).LinkTarget is not null)
         {
-            File.SetUnixFileMode(
-                _options.ExportDirectory,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            throw new InvalidOperationException("The export directory must not be a symbolic link.");
         }
+
+        File.SetUnixFileMode(
+            directory,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     /// <summary>Replaces the final file atomically, so a half-written CSV is never served.</summary>

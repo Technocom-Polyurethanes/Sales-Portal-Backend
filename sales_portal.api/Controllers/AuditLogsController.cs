@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using sales_portal.api.Authorization;
 using sales_portal.api.Audit;
@@ -30,6 +31,7 @@ public class AuditLogsController(
     IJobService jobs,
     IJobStore jobStore,
     ExportFileStore exportFiles,
+    ILogger<AuditLogsController> logger,
     IOptions<JobOptions> jobOptions) : ControllerBase
 {
     private const int ExportCap = 10_000;
@@ -284,8 +286,9 @@ public class AuditLogsController(
                 FileDownloadName = Path.GetFileName(filePath)
             };
         }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            logger.LogWarning(exception, "The export file of job {JobId} could not be read.", jobId);
             return StatusCode(StatusCodes.Status410Gone, new
             {
                 message = "This export has expired. Run it again."

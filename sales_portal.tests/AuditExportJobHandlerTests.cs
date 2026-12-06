@@ -22,7 +22,7 @@ public class AuditExportJobHandlerTests
         db.Context.AuditLogs.Add(Log());
         await db.Context.SaveChangesAsync();
         var files = Store(temp.Path);
-        var handler = new AuditExportJobHandler(db.Context, files);
+        var handler = Handler(db, files);
         var job = Job(basics.User.Id);
 
         var result = await handler.ExecuteAsync(job, new NoProgress(), CancellationToken.None);
@@ -42,16 +42,15 @@ public class AuditExportJobHandlerTests
         using var temp = new TempDirectory();
         using var db = new TestDatabase();
         var basics = TestFactory.SeedBasics(db.Context);
-        db.Context.AuditLogs.Add(Log());
+        for (var index = 0; index < 101; index++) db.Context.AuditLogs.Add(Log());
         await db.Context.SaveChangesAsync();
         var files = Store(temp.Path);
-        var handler = new AuditExportJobHandler(db.Context, files);
+        var handler = Handler(db, files);
         var job = Job(basics.User.Id);
         using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            handler.ExecuteAsync(job, new NoProgress(), cancelled.Token));
+            handler.ExecuteAsync(job, new CancelAfterFirstHundred(cancelled), cancelled.Token));
 
         Assert.False(File.Exists(files.PathFor(job.Id)));
         Assert.Empty(Directory.GetFiles(temp.Path, $"audit-export-{job.Id:N}*"));
@@ -66,7 +65,7 @@ public class AuditExportJobHandlerTests
         db.Context.AuditLogs.Add(Log());
         await db.Context.SaveChangesAsync();
         var files = Store(temp.Path);
-        var handler = new AuditExportJobHandler(db.Context, files);
+        var handler = Handler(db, files);
         var job = Job(basics.User.Id);
         files.EnsureDirectory();
         Directory.CreateDirectory(files.PathFor(job.Id));
@@ -75,9 +74,13 @@ public class AuditExportJobHandlerTests
             handler.ExecuteAsync(job, new NoProgress(), CancellationToken.None));
 
         Assert.NotNull(exception);
+        Assert.DoesNotContain(temp.Path, exception!.Message);
         Assert.Empty(Directory.GetFiles(temp.Path, "*.tmp"));
         Assert.Empty(Directory.GetFiles(temp.Path, "*.csv"));
     }
+
+    private static AuditExportJobHandler Handler(TestDatabase db, ExportFileStore files) =>
+        new(db.Context, files, NullLogger<AuditExportJobHandler>.Instance);
 
     private static BackgroundJob Job(Guid userId) => new()
     {
@@ -106,5 +109,15 @@ public class AuditExportJobHandlerTests
     {
         public Task ReportAsync(int percent, string? message, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    /// <summary>Cancels once rows have been written, so the handler's cleanup actually runs.</summary>
+    private sealed class CancelAfterFirstHundred(CancellationTokenSource source) : IJobProgress
+    {
+        public Task ReportAsync(int percent, string? message, CancellationToken cancellationToken = default)
+        {
+            if (percent > 10) source.Cancel();
+            return Task.CompletedTask;
+        }
     }
 }

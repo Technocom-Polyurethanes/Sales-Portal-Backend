@@ -78,22 +78,22 @@ public sealed class JobRetentionService : BackgroundService
             while (true)
             {
                 // Read the ids first: a set-based delete does not return the rows it removed.
-                var expiredExports = await db.BackgroundJobs
-                    .Where(job => job.Type == JobTypes.AuditExport
-                        && job.FinishedAt != null
+                // Same predicate and order as the purge, so the files follow the rows.
+                var batch = await db.BackgroundJobs
+                    .Where(job => job.FinishedAt != null
                         && job.FinishedAt < before
                         && (job.Status == JobStatuses.Succeeded
                             || job.Status == JobStatuses.Failed
                             || job.Status == JobStatuses.Cancelled))
                     .OrderBy(job => job.FinishedAt)
                     .Take(BatchSize)
-                    .Select(job => job.Id)
+                    .Select(job => new { job.Id, job.Type })
                     .ToListAsync(cancellationToken);
 
                 var deleted = await store.PurgeAsync(before, BatchSize, cancellationToken);
-                foreach (var id in expiredExports)
+                foreach (var job in batch.Where(row => row.Type == JobTypes.AuditExport))
                 {
-                    _files.Delete(id);
+                    _files.Delete(job.Id);
                 }
 
                 if (deleted == 0) break;

@@ -120,10 +120,19 @@ public class AuditExportApiTests
         var mine = await client.GetStringAsync($"/api/jobs/{jobId}");
         var admin = await client.GetStringAsync("/api/system/jobs");
 
-        Assert.DoesNotContain("filePath", mine);
-        Assert.DoesNotContain(temp.Path, mine);
-        Assert.DoesNotContain("filePath", admin);
-        Assert.DoesNotContain(temp.Path, admin);
+        using var mineBody = JsonDocument.Parse(mine);
+        var mineResult = mineBody.RootElement.GetProperty("result");
+        Assert.False(mineResult.TryGetProperty("filePath", out _));
+        Assert.Equal(1, mineResult.GetProperty("rowCount").GetInt32());
+        Assert.DoesNotContain("audit-export-old.csv", mine);
+
+        using var adminBody = JsonDocument.Parse(admin);
+        var adminJob = adminBody.RootElement.EnumerateArray()
+            .First(item => item.GetProperty("id").GetGuid() == jobId);
+        var adminResult = adminJob.GetProperty("result");
+        Assert.False(adminResult.TryGetProperty("filePath", out _));
+        Assert.Equal(1, adminResult.GetProperty("rowCount").GetInt32());
+        Assert.DoesNotContain("audit-export-old.csv", admin);
     }
 
     private static string LegacyResult(string filePath) =>

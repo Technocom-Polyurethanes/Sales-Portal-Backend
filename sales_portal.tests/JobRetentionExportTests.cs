@@ -24,6 +24,7 @@ public class JobRetentionExportTests
         using var factory = new ExportApiFactory(exports);
         var user = factory.SeedUser(UserRole.Admin);
         var jobId = SeedJob(factory, user, JobStatuses.Succeeded, DateTimeOffset.UtcNow.AddDays(-40));
+        var withoutFile = SeedJob(factory, user, JobStatuses.Failed, DateTimeOffset.UtcNow.AddDays(-41));
         Directory.CreateDirectory(exports);
         var path = Path.Combine(exports, $"audit-export-{jobId:N}.csv");
         await File.WriteAllTextAsync(path, "old");
@@ -35,7 +36,7 @@ public class JobRetentionExportTests
         Assert.False(File.Exists(path));
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.False(db.BackgroundJobs.Any(job => job.Id == jobId));
+        Assert.False(db.BackgroundJobs.Any(job => job.Id == jobId || job.Id == withoutFile));
     }
 
     [Fact]

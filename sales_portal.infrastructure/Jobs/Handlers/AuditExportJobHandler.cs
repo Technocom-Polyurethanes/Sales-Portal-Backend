@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using sales_portal.core.Audit;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
@@ -17,7 +18,8 @@ namespace sales_portal.infrastructure.Jobs.Handlers;
 /// </summary>
 public sealed class AuditExportJobHandler(
     AppDbContext db,
-    ExportFileStore exportFiles) : IJobHandler
+    ExportFileStore exportFiles,
+    ILogger<AuditExportJobHandler> logger) : IJobHandler
 {
     public string Type => JobTypes.AuditExport;
 
@@ -62,11 +64,12 @@ public sealed class AuditExportJobHandler(
         await progress.ReportAsync(10, $"Exporting {rowCount} rows...", cancellationToken);
 
         // Stream the CSV to a temp file in the export folder, then rename it into place.
-        exportFiles.EnsureDirectory();
-        var tempPath = exportFiles.TempPathFor(job.Id);
+        var tempPath = exportFiles.NewTempPath(job.Id);
         int exported = 0;
         try
         {
+            exportFiles.EnsureDirectory();
+
             await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var bom = new byte[] { 0xEF, 0xBB, 0xBF };
@@ -107,6 +110,16 @@ public sealed class AuditExportJobHandler(
 
             await progress.ReportAsync(95, "Finalizing the export.", cancellationToken);
             exportFiles.Commit(job.Id, tempPath);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // The stored error message reaches the job's owner: never put the server path in it.
+            logger.LogError(exception, "The audit export file of job {JobId} could not be written.", job.Id);
+            throw new IOException("The export file could not be written.", exception);
         }
         finally
         {
