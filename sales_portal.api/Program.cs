@@ -27,8 +27,7 @@ using sales_portal.core.Services;
 using sales_portal.domain.Interfaces;
 using sales_portal.infrastructure;
 using sales_portal.infrastructure.Chat;
-using sales_portal.infrastructure.Contexts;
-using sales_portal.infrastructure.Jobs;
+using sales_portal.infrastructure.Contexts;using sales_portal.infrastructure.Jobs;
 
 Env.TraversePath().Load();
 
@@ -137,6 +136,17 @@ builder.Services.AddSingleton<IChatPresenceTracker, ChatPresenceTracker>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<IChatNotifier, sales_portal.api.Chat.ChatNotifier>();
 builder.Services.AddHostedService<sales_portal.api.Chat.ChatPresenceBroadcaster>();
+
+builder.Services
+    .AddOptions<ChatStorageOptions>()
+    .Bind(builder.Configuration.GetSection(ChatStorageOptions.SectionName));
+builder.Services.AddSingleton<IChatFileStore, LocalDiskChatFileStore>();
+builder.Services.AddScoped<IChatAttachmentService, ChatAttachmentService>();
+builder.Services.AddScoped<IAnnouncementStore, AnnouncementStore>();
+builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
+builder.Services.AddScoped<IChatStorageService, ChatStorageService>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatAttachmentCleanupService>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatPurgeWorker>();
 
 // Durable background jobs: Postgres is the queue, one recovery loop and a bounded worker pool.
 builder.Services
@@ -296,6 +306,9 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+
+// Chat attachments need an absolute, writable storage folder: fail here, not on the first upload.
+app.Services.GetRequiredService<IChatFileStore>();
 
 app.UseCors(CorsPolicyName);
 

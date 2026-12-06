@@ -15,8 +15,13 @@ namespace sales_portal.api.Controllers;
 public class ChatController : ControllerBase
 {
     private readonly IChatService _chat;
+    private readonly IChatAttachmentService _attachments;
 
-    public ChatController(IChatService chat) => _chat = chat;
+    public ChatController(IChatService chat, IChatAttachmentService attachments)
+    {
+        _chat = chat;
+        _attachments = attachments;
+    }
 
     private Guid Me => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
         ? id
@@ -86,5 +91,48 @@ public class ChatController : ControllerBase
     public async Task<ActionResult<PresenceDto>> GetPresence(CancellationToken cancellationToken)
     {
         return Ok(await _chat.GetPresenceAsync(cancellationToken));
+    }
+
+    [NoAudit("Private chat content is never written to the audit log.")]
+    [EnableRateLimiting("chat-upload")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    [HttpPost("attachments")]
+    public async Task<ActionResult<ChatAttachmentDto>> UploadAttachment(
+        [FromForm] IFormFile? file,
+        [FromForm] IFormFile? thumbnail,
+        [FromForm] int? width,
+        [FromForm] int? height,
+        CancellationToken cancellationToken)
+    {
+        if (file is null) return BadRequest();
+
+        await using var content = file.OpenReadStream();
+        await using var thumbnailStream = thumbnail?.OpenReadStream();
+        return Ok(await _attachments.UploadAsync(
+            Me, content, file.Length, file.FileName, file.ContentType,
+            thumbnailStream, thumbnail?.Length ?? 0, width, height, cancellationToken));
+    }
+
+    [HttpGet("attachments/{id:guid}/file")]
+    public Task<IActionResult> GetAttachment(Guid id, CancellationToken cancellationToken) =>
+        ServeAsync(id, thumbnail: false, cancellationToken);
+
+    [HttpGet("attachments/{id:guid}/thumbnail")]
+    public Task<IActionResult> GetThumbnail(Guid id, CancellationToken cancellationToken) =>
+        ServeAsync(id, thumbnail: true, cancellationToken);
+
+    private async Task<IActionResult> ServeAsync(Guid id, bool thumbnail, CancellationToken cancellationToken)
+    {
+        var file = await _attachments.OpenAsync(Me, id, thumbnail, cancellationToken);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+        if (!file.Inline)
+        {
+            var fallback = file.FileName.Replace("\"", string.Empty);
+            Response.Headers.ContentDisposition =
+                $"attachment; filename=\"{fallback}\"; filename*=UTF-8''{Uri.EscapeDataString(file.FileName)}";
+        }
+
+        return File(file.Content, file.ContentType, enableRangeProcessing: true);
     }
 }

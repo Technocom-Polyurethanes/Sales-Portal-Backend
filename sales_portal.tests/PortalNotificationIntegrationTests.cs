@@ -549,7 +549,8 @@ public class PortalNotificationIntegrationTests
                 {
                     ["ConnectionStrings:Default"] = _connectionString,
                     ["ConnectionStrings:PortalNotifications"] = _connectionString,
-                    ["Database:AutoMigrate"] = "true"
+                    ["Database:AutoMigrate"] = "true",
+                    ["Chat:StoragePath"] = Path.Combine(Path.GetTempPath(), "sales-portal-chat-tests")
                 });
             });
 

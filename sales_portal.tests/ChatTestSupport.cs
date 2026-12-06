@@ -166,6 +166,8 @@ internal sealed class RecordingChatNotifier : IChatNotifier
     public List<(Guid PeerUserId, string Kind, long UpToSeq)> Receipts { get; } = new();
     public List<(Guid PeerUserId, Guid ConversationId, Guid UserId, bool IsTyping)> Typing { get; } = new();
     public List<(Guid UserId, bool Online)> Presence { get; } = new();
+    public List<(Guid UserId, Guid AnnouncementId)> Announcements { get; } = new();
+    public List<(Guid AdminUserId, Guid AnnouncementId, string Kind)> AnnouncementReceipts { get; } = new();
 
     public Task MessageCreatedAsync(
         IReadOnlyCollection<Guid> userIds, MessageDto message, ConversationSummaryDto conversation,
@@ -199,11 +201,57 @@ internal sealed class RecordingChatNotifier : IChatNotifier
 
     public Task AnnouncementCreatedAsync(
         IReadOnlyCollection<Guid> userIds, AnnouncementDto announcement,
-        CancellationToken cancellationToken = default) => Task.CompletedTask;
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var userId in userIds) Announcements.Add((userId, announcement.Id));
+        return Task.CompletedTask;
+    }
 
     public Task AnnouncementReceiptAsync(
         Guid adminUserId, Guid announcementId, Guid userId, string kind, DateTimeOffset at,
-        CancellationToken cancellationToken = default) => Task.CompletedTask;
+        CancellationToken cancellationToken = default)
+    {
+        AnnouncementReceipts.Add((adminUserId, announcementId, kind));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory file store: bytes are kept in a dictionary, so tests never touch the disk.</summary>
+internal sealed class FakeChatFileStore : IChatFileStore
+{
+    public Dictionary<string, byte[]> Files { get; } = new();
+
+    public string RootPath => "fake-root";
+
+    public long AvailableFreeBytes { get; set; } = long.MaxValue;
+
+    public long TotalDiskBytes { get; set; } = long.MaxValue;
+
+    public Task SaveAsync(string key, Stream content, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        content.CopyTo(buffer);
+        Files[key] = buffer.ToArray();
+        return Task.CompletedTask;
+    }
+
+    public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Stream?>(Files.TryGetValue(key, out var bytes)
+            ? new MemoryStream(bytes)
+            : null);
+
+    public Task<long> DeleteAsync(string key, CancellationToken cancellationToken = default)
+    {
+        long freed = 0;
+        foreach (var candidate in new[] { key, key + ".thumb" })
+        {
+            if (Files.Remove(candidate, out var bytes)) freed += bytes.Length;
+        }
+
+        return Task.FromResult(freed);
+    }
+
+    public long GetSize(string key) => Files.TryGetValue(key, out var bytes) ? bytes.Length : 0;
 }
 
 internal static class ChatTestFactory

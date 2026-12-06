@@ -30,10 +30,12 @@ public static class AuditActions
     public const string UserDeleted = "user.deleted";
     public const string ImportCommitted = "import.committed";
     public const string Exported = "audit.exported";
+    public const string AnnouncementSend = "chat.announcement_send";
+    public const string StoragePurge = "chat.storage_purge";
 
     public static readonly string[] Categories =
     [
-        "auth", "offers", "customers", "materials", "banks", "catalog", "settings", "users", "imports", "audit"
+        "auth", "offers", "customers", "materials", "banks", "catalog", "settings", "users", "imports", "audit", "chat"
     ];
 
     public static readonly string[] All =
@@ -46,7 +48,8 @@ public static class AuditActions
         PaymentTermCreated, PaymentTermUpdated,
         SettingsUpdated,
         UserCreated, UserUpdated, UserPasswordReset, UserDeleted,
-        ImportCommitted, Exported
+        ImportCommitted, Exported,
+        AnnouncementSend, StoragePurge
     ];
 
     /// <summary>Explicit fallback text per action; service-supplied descriptions always win.</summary>
@@ -78,7 +81,9 @@ public static class AuditActions
         [UserPasswordReset] = "Reset user password",
         [UserDeleted] = "Deleted user",
         [ImportCommitted] = "Committed import",
-        [Exported] = "Exported audit log"
+        [Exported] = "Exported audit log",
+        [AnnouncementSend] = "Sent an announcement",
+        [StoragePurge] = "Purged chat storage"
     };
 
     public static string CategoryFor(string action)
