@@ -101,6 +101,15 @@ public class ExceptionHandlingMiddleware
                 "Unauthorized",
                 exception.Message);
         }
+        catch (ChatException exception)
+        {
+            await WriteProblemAsync(
+                context,
+                exception.StatusCode,
+                TitleFor(exception.StatusCode),
+                exception.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = exception.Code });
+        }
         catch (Exception exception)
         {
             _logger.LogError(exception, "Unhandled exception while processing {Path}.", context.Request.Path);
@@ -112,6 +121,20 @@ public class ExceptionHandlingMiddleware
                 "An unexpected error occurred.");
         }
     }
+
+    private static string TitleFor(int statusCode) => statusCode switch
+    {
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        410 => "Gone",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        429 => "Too Many Requests",
+        507 => "Insufficient Storage",
+        _ => "Request failed"
+    };
 
     private static Task WriteProblemAsync(
         HttpContext context,

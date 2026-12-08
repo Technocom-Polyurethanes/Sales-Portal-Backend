@@ -91,6 +91,9 @@ public class SalesPortalApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Database:AutoMigrate", "false");
+        builder.UseSetting(
+            "Chat:StoragePath",
+            Path.Combine(Path.GetTempPath(), "sales-portal-chat-tests"));
 
         // Fixed once per factory: the options callback runs for every request scope.
         var databaseName = $"sales-portal-api-tests-{Guid.NewGuid()}";

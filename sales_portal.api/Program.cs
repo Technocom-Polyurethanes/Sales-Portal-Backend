@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using DotNetEnv;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -11,6 +14,7 @@ using sales_portal.api.Authorization;
 using sales_portal.api.Jobs;
 using sales_portal.api.Middleware;
 using sales_portal.api.Notifications;
+using sales_portal.core.Chat;
 using sales_portal.core.Caching;
 using sales_portal.core.Audit;
 using sales_portal.core.Configuration;
@@ -22,8 +26,8 @@ using sales_portal.core.Notifications;
 using sales_portal.core.Services;
 using sales_portal.domain.Interfaces;
 using sales_portal.infrastructure;
-using sales_portal.infrastructure.Contexts;
-using sales_portal.infrastructure.Jobs;
+using sales_portal.infrastructure.Chat;
+using sales_portal.infrastructure.Contexts;using sales_portal.infrastructure.Jobs;
 
 Env.TraversePath().Load();
 
@@ -126,6 +130,23 @@ builder.Services.AddScoped<IOfferDocumentBuilder, OfferDocumentBuilder>();
 builder.Services.AddScoped<IOfferService, OfferService>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddScoped<IChatStore, PostgresChatStore>();
+builder.Services.AddSingleton<IChatPresenceTracker, ChatPresenceTracker>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IChatNotifier, sales_portal.api.Chat.ChatNotifier>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatPresenceBroadcaster>();
+
+builder.Services
+    .AddOptions<ChatStorageOptions>()
+    .Bind(builder.Configuration.GetSection(ChatStorageOptions.SectionName));
+builder.Services.AddSingleton<IChatFileStore, LocalDiskChatFileStore>();
+builder.Services.AddScoped<IChatAttachmentService, ChatAttachmentService>();
+builder.Services.AddScoped<IAnnouncementStore, AnnouncementStore>();
+builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
+builder.Services.AddScoped<IChatStorageService, ChatStorageService>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatAttachmentCleanupService>();
+builder.Services.AddHostedService<sales_portal.api.Chat.ChatPurgeWorker>();
 
 // Durable background jobs: Postgres is the queue, one recovery loop and a bounded worker pool.
 builder.Services
@@ -190,7 +211,23 @@ builder.Services
         // Deactivated users and role changes apply on the next request, not when the token expires.
         options.Events = new JwtBearerEvents
         {
-            OnTokenValidated = ActiveUserTokenValidator.OnTokenValidated
+            OnTokenValidated = ActiveUserTokenValidator.OnTokenValidated,
+
+            // Browsers cannot set headers on a WebSocket, so the hub receives the JWT in the
+            // query string. Only that path accepts it, and the middleware above has already
+            // moved it out of the URL so it never reaches a log.
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.HttpContext.Items[
+                    sales_portal.api.Chat.ChatHubTokenRedactionMiddleware.TokenItemKey] as string;
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
         };
     });
 
@@ -228,7 +265,53 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddAuthorization(Policies.Register);
 
+// Chat writes are the only endpoints with a rate limit: sends 30/min and uploads 10/min per user.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    static string Partition(HttpContext context) =>
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? context.Connection.RemoteIpAddress?.ToString()
+        ?? "anonymous";
+
+    static RateLimitPartition<string> FixedWindow(HttpContext context, int permits) =>
+        RateLimitPartition.GetFixedWindowLimiter(Partition(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permits,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+
+    options.AddPolicy("chat-send", context => FixedWindow(context, 30));
+    options.AddPolicy("chat-upload", context => FixedWindow(context, 10));
+    options.AddPolicy("chat-search", context => FixedWindow(context, 30));
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/problem+json";
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            type = "https://httpstatuses.io/429",
+            title = "Too Many Requests",
+            status = StatusCodes.Status429TooManyRequests,
+            detail = "Too many chat requests. Wait a moment and try again.",
+            code = "chat.rate_limited"
+        }, cancellationToken);
+    };
+});
+
 var app = builder.Build();
+
+// Chat attachments need an absolute, writable storage folder: fail here, not on the first upload.
+app.Services.GetRequiredService<IChatFileStore>();
 
 app.UseCors(CorsPolicyName);
 
@@ -250,13 +333,16 @@ using (var scope = app.Services.CreateScope())
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<sales_portal.api.Chat.ChatHubTokenRedactionMiddleware>();
 
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
+app.MapHub<sales_portal.api.Chat.ChatHub>("/hubs/chat");
 
 app.MapGet("/health", async (
     AppDbContext dbContext,
