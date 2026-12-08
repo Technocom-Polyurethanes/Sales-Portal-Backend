@@ -145,7 +145,9 @@ public sealed class LocalDiskChatFileStore : IChatFileStore
 
     private string Resolve(string key)
     {
-        var path = Path.GetFullPath(Path.Combine(_root, key.Replace('/', Path.DirectorySeparatorChar)));
+        // Both slashes are separators: Linux would otherwise read a backslash as part of a file name.
+        var relative = key.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
+        var path = Path.GetFullPath(Path.Combine(_root, relative));
         if (!path.StartsWith(_rootWithSeparator, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The storage key escapes the chat storage root.");
