@@ -139,7 +139,9 @@ builder.Services.AddHostedService<sales_portal.api.Chat.ChatPresenceBroadcaster>
 
 builder.Services
     .AddOptions<ChatStorageOptions>()
-    .Bind(builder.Configuration.GetSection(ChatStorageOptions.SectionName));
+    .Bind(builder.Configuration.GetSection(ChatStorageOptions.SectionName))
+    .PostConfigure(options => options.StoragePath =
+        ChatStorageOptions.ResolvePath(options.StoragePath, builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<IChatFileStore, LocalDiskChatFileStore>();
 builder.Services.AddScoped<IChatAttachmentService, ChatAttachmentService>();
 builder.Services.AddScoped<IAnnouncementStore, AnnouncementStore>();

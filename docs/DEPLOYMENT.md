@@ -42,6 +42,7 @@ Configure these in the MonsterASP control panel under **Scripting > Environment 
 | `JWT_AUDIENCE` | JWT audience claim (e.g. `SalesPortalClient`). |
 | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, … | Frontend origins (e.g. `https://app.yourdomain.com`). The `Cors:AllowedOrigins` array is empty by default; without these every browser request from the frontend is blocked. |
 | `ASPNETCORE_ENVIRONMENT` | Set to `Production`. |
+| `Chat__StoragePath` | **Required.** Folder for chat attachments; the API does not start without it. On MonsterASP create `chat-storage` beside `wwwroot` and set the value to `chat-storage` (a relative path never resolves inside the app folder). An absolute path also works. |
 | `Database__AutoMigrate` | Set to `true` for the **first deployment** and after any release that adds migrations. The app applies pending migrations at startup. **This is the only migration mechanism in the pipeline.** Taking a database backup before such a release is strongly recommended. |
 | `BOOTSTRAP_ADMIN_USERNAME` | (Optional, first-login only) Username for the initial admin account. |
 | `BOOTSTRAP_ADMIN_PASSWORD` | (Optional, first-login only) Password for the initial admin account. **Must be at least 12 characters.** |
@@ -142,6 +143,7 @@ After merging this PR, the repository owner must set the following **by hand** (
 - `JWT_AUDIENCE`
 - `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, …
 - `ASPNETCORE_ENVIRONMENT=Production`
+- `Chat__StoragePath=chat-storage` (create the folder beside `wwwroot`)
 - `Database__AutoMigrate=true` (first deploy / after migrations; **take a database backup immediately before the release**)
 - `BUILD_COMMIT` (optional; the published assembly already carries the build's git revision)
 - `BOOTSTRAP_ADMIN_USERNAME`

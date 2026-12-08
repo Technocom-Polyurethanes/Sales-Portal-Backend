@@ -48,6 +48,28 @@ public class ChatFileTypesTests
         }
     }
 
+    [Theory]
+    [InlineData("chat-storage")]
+    [InlineData("..\\chat-storage")]
+    [InlineData("../chat-storage")]
+    public void Relative_storage_paths_resolve_beside_the_app_folder(string configured)
+    {
+        var site = Path.Combine(Path.GetTempPath(), "site");
+
+        var resolved = ChatStorageOptions.ResolvePath(configured, Path.Combine(site, "wwwroot"));
+
+        Assert.Equal(Path.GetFullPath(Path.Combine(site, "chat-storage")), resolved);
+    }
+
+    [Fact]
+    public void Absolute_and_empty_storage_paths_are_left_alone()
+    {
+        var absolute = Path.Combine(Path.GetTempPath(), "files");
+
+        Assert.Equal(absolute, ChatStorageOptions.ResolvePath(absolute, Path.GetTempPath()));
+        Assert.Equal("", ChatStorageOptions.ResolvePath("", Path.GetTempPath()));
+    }
+
     [Fact]
     public void Storage_path_must_be_an_absolute_folder()
     {
