@@ -6,10 +6,17 @@ namespace sales_portal.core.Calculations;
 /// </summary>
 public static class OfferValidity
 {
-    /// <summary>The last of the <paramref name="workingDays"/> that follow the issue date.</summary>
+    /// <summary>
+    /// The last of the <paramref name="workingDays"/>, counted from the issue date itself
+    /// (day 1 when it is a working day).
+    /// </summary>
     public static DateOnly ExpiryDate(DateOnly issueDate, int workingDays)
     {
-        var expiry = issueDate;
+        if (workingDays <= 0)
+            return issueDate;
+
+        // Start the day before, so that the issue date is counted too.
+        var expiry = issueDate.AddDays(-1);
         var remaining = workingDays;
         while (remaining > 0)
         {
