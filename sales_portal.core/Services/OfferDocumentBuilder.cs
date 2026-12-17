@@ -93,7 +93,7 @@ public class OfferDocumentBuilder : IOfferDocumentBuilder
                 DueDate = calculation.Totals.DueDate,
                 ValidityDays = draft.ValidityDays,
                 ExpiryDate = draft.ValidityDays > 0
-                    ? calculation.Totals.IssueDate.AddDays(draft.ValidityDays)
+                    ? OfferValidity.ExpiryDate(calculation.Totals.IssueDate, draft.ValidityDays)
                     : null,
                 PaymentTerm = catalog.PaymentTerm?.Label ?? string.Empty,
                 PaymentTermAr = catalog.PaymentTerm?.LabelAr ?? string.Empty,

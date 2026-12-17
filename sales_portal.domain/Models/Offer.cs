@@ -28,7 +28,7 @@ namespace sales_portal.domain.Models
         public string? Attention { get; set; }                     // editable contact person printed on the PDF
         public string? AttentionAr { get; set; }
         public string? TaxId { get; set; }                         // printed in the PDF Bill-To block
-        public int ValidityDays { get; set; }                      // days the offer stays valid after the issue date, 0 prints no validity row
+        public int ValidityDays { get; set; }                      // working days the offer stays valid after the issue date, 0 prints no validity row
         public DateOnly IssueDate { get; set; }
         public DateOnly DueDate { get; set; }
         public Guid PaymentTermId { get; set; }
