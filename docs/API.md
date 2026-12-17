@@ -254,10 +254,11 @@ segment follows the selected offer type.
 
 The response is the same `OfferDetailDto` shown above.
 
-`validityDays` (0–365, default 0) is the number of days the offer stays valid after
+`validityDays` (0–365, default 0) is the number of working days the offer stays valid after
 `issueDate`. `0` means no validity is printed. The offer detail returns `validityDays`
 and `rootOfferId`; the document metadata returns `validityDays` and `expiryDate`
-(`issueDate + validityDays`, `null` when 0).
+(the `validityDays`-th working day counting from `issueDate` itself, skipping Friday and Saturday;
+`null` when 0).
 
 ### Line units of measure
 

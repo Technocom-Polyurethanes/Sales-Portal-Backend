@@ -241,7 +241,7 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         Assert.Equal("نادر وليام", detail.GetProperty("attentionAr").GetString());
         var metadata = detail.GetProperty("document").GetProperty("metadata");
         Assert.Equal(14, metadata.GetProperty("validityDays").GetInt32());
-        Assert.Equal("2026-11-04", metadata.GetProperty("expiryDate").GetString());
+        Assert.Equal("2026-11-09", metadata.GetProperty("expiryDate").GetString());
     }
 
     [Fact]

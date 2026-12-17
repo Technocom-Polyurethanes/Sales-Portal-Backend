@@ -19,7 +19,7 @@ public class OfferDraftDto
     public string? Attention { get; set; }
     public string? AttentionAr { get; set; }
     public string? TaxId { get; set; }
-    /// <summary>Days the offer stays valid after the issue date, 0 prints no validity row.</summary>
+    /// <summary>Working days (Friday and Saturday skipped) the offer stays valid after the issue date, 0 prints no validity row.</summary>
     public int ValidityDays { get; set; }
     public DateOnly IssueDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);
     public DateOnly? DueDate { get; set; }
