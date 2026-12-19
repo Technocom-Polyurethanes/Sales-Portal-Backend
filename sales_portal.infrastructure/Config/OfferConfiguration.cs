@@ -30,9 +30,12 @@ public class OfferConfiguration : IEntityTypeConfiguration<Offer>
         builder.Property(o => o.DeliveryPlace).HasMaxLength(OfferTextLimits.DeliveryPlace);
         builder.Property(o => o.PaymentTermsText).HasMaxLength(OfferTextLimits.PaymentTermsText);
 
+        builder.Property(o => o.SequenceYear).HasDefaultValue(0);
+
         // The reference may change between versions, so a version is identified by its chain.
         builder.HasIndex(o => new { o.RootOfferId, o.Version })
             .IsUnique();
+        builder.HasIndex(o => new { o.SequenceYear, o.SerialNumber });
 
         builder.HasIndex(o => o.Reference);
 

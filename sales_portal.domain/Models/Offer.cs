@@ -9,9 +9,11 @@ namespace sales_portal.domain.Models
 {
     public class Offer : BaseEntity
     {
-        public string Reference { get; set; } = default!;          // Loc/42/YL/JD or Int/43/YL/JD
+        public string Reference { get; set; } = default!;          // Loc/0042-2026/YL/JD or Int/0043-2026/YL/JD
         public OfferType OfferType { get; set; } = OfferType.Loc;
         public int SerialNumber { get; set; }
+        /// <summary>The calendar year the serial number belongs to; the reference is built from it, not from the issue date.</summary>
+        public int SequenceYear { get; set; }
         public int Version { get; set; } = 1;
         /// <summary>Stable id shared by every version of an offer, so the reference may change between versions.</summary>
         public Guid RootOfferId { get; set; }
