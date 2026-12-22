@@ -273,6 +273,62 @@ public class YearlySequenceTests
             byId.Items.Select(o => o.Reference));
     }
 
+    [Fact]
+    public async Task Deleting_offer_one_does_not_reopen_first_offer_floor()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var service = TestFactory.CreateOfferService(db.Context, sequences: store);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        Assert.Equal("Loc/0001-2026/YL/TU", first.Reference);
+
+        Assert.True(await service.DeleteAsync(first.Id, CancellationToken.None));
+        store.Release(DocumentKind.Offer, 2026, 1);
+
+        var preview = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 10, 2));
+        Assert.False(preview.IsFirstOffer);
+        Assert.False(preview.IsFirstDocument);
+        Assert.Equal(1, preview.SuggestedSequence);
+
+        var draftWithFloor = Draft(basics, new DateOnly(2026, 10, 2));
+        draftWithFloor.SerialNumber = 3821;
+        var created = await service.CreateAsync(draftWithFloor, basics.User.Id, CancellationToken.None);
+        Assert.Equal("Loc/0001-2026/YL/TU", created.Reference);
+
+        var next = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 3)), basics.User.Id, CancellationToken.None);
+        Assert.Equal("Loc/0002-2026/YL/TU", next.Reference);
+    }
+
+    [Fact]
+    public async Task Deleting_all_offers_in_previous_year_does_not_reopen_first_offer_floor_in_next_year()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var service = TestFactory.CreateOfferService(db.Context, sequences: store);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        Assert.True(await service.DeleteAsync(first.Id, CancellationToken.None));
+
+        var preview2027 = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2027, 1, 1));
+        Assert.False(preview2027.IsFirstOffer);
+        Assert.False(preview2027.IsFirstDocument);
+        Assert.Equal(1, preview2027.SuggestedSequence);
+
+        var draft2027WithFloor = Draft(basics, new DateOnly(2027, 1, 2));
+        draft2027WithFloor.SerialNumber = 500;
+        var created = await service.CreateAsync(draft2027WithFloor, basics.User.Id, CancellationToken.None);
+        Assert.Equal("Loc/0001-2027/YL/TU", created.Reference);
+
+        var releasedOnlyStore = new InMemoryDocumentSequenceStore();
+        releasedOnlyStore.Release(DocumentKind.Offer, 2026, 1);
+        Assert.True(await releasedOnlyStore.HasCounterAsync(DocumentKind.Offer));
+    }
+
     private static OfferDraftDto Draft(SeededBasics basics, DateOnly issueDate) => new()
     {
         OfferType = OfferType.Loc,

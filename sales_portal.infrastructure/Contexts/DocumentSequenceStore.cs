@@ -22,8 +22,7 @@ public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceRe
         // Only the first document of a fresh install may start above 1.
         if (floor.HasValue && floor.Value > 1)
         {
-            var hasCounter = await _db.DocumentSequences.AsNoTracking()
-                .AnyAsync(x => x.DocumentKind == kind && x.Year == year, cancellationToken);
+            var hasCounter = await HasCounterAsync(kind, cancellationToken);
             var hasDocument = kind == DocumentKind.Offer
                 ? await _db.Offers.AsNoTracking().AnyAsync(cancellationToken)
                 : false; // purchase_orders table is added by P2-BE-01; no PO documents can exist yet.
@@ -85,6 +84,21 @@ public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceRe
             .ToListAsync(cancellationToken);
 
         return rows.Single();
+    }
+
+    public async Task<bool> HasCounterAsync(DocumentKind kind, CancellationToken cancellationToken = default)
+    {
+        var kindValue = ToDbValue(kind);
+        var rows = await _db.Database.SqlQueryRaw<int>(
+            @"SELECT CASE WHEN EXISTS (
+                  SELECT 1 FROM document_sequences WHERE document_kind = @kind
+              ) OR EXISTS (
+                  SELECT 1 FROM released_sequence_numbers WHERE document_kind = @kind
+              ) THEN 1 ELSE 0 END AS ""Value""",
+            new NpgsqlParameter("kind", kindValue))
+            .ToListAsync(cancellationToken);
+
+        return rows.Single() == 1;
     }
 
     public async Task ReleaseAsync(DocumentKind kind, int year, int number, CancellationToken cancellationToken = default)

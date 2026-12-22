@@ -44,6 +44,9 @@ public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore, IDoc
         }
     }
 
+    public Task<bool> HasCounterAsync(DocumentKind kind, CancellationToken cancellationToken = default)
+        => Task.FromResult(HasAny(kind));
+
     public void Release(DocumentKind kind, int year, int number)
     {
         lock (_gate)
@@ -78,7 +81,7 @@ public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore, IDoc
     {
         lock (_gate)
         {
-            return _counters.Keys.Any(k => k.Kind == kind) || _freed.Keys.Any(k => k.Kind == kind);
+            return HasAnyLocked(kind);
         }
     }
 
@@ -91,13 +94,15 @@ public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore, IDoc
         }
     }
 
+    private bool HasAnyLocked(DocumentKind kind)
+        => _counters.Keys.Any(k => k.Kind == kind)
+            || _freed.Any(kv => kv.Key.Kind == kind && kv.Value.Count > 0);
+
     private void EnsureSeed((DocumentKind Kind, int Year) key, int? floor)
     {
-        if (floor.HasValue && floor.Value > 1)
+        if (floor.HasValue && floor.Value > 1 && !HasAnyLocked(key.Kind))
         {
-            _counters.TryGetValue(key, out var current);
-            var target = floor.Value - 1;
-            if (target > current) _counters[key] = target;
+            _counters[key] = floor.Value - 1;
             return;
         }
 

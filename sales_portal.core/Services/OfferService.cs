@@ -1227,9 +1227,8 @@ public class OfferService : IOfferService
         if (_sequences == null)
             return true;
 
-        // A counter row means this kind already has a sequence even when all documents were deleted.
-        var peek = await _sequences.PeekAsync(DocumentKind.Offer, DateTime.UtcNow.Year, cancellationToken);
-        return peek <= 1;
+        // Any counter or released row across any year means this kind is no longer a fresh install.
+        return !await _sequences.HasCounterAsync(DocumentKind.Offer, cancellationToken);
     }
 
     private async Task<bool> IsAdminAsync(Guid userId, CancellationToken cancellationToken)
