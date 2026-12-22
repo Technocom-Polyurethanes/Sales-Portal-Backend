@@ -515,17 +515,25 @@ public class OfferService : IOfferService
                 ? await LegacyMaxAsync(cancellationToken) + 1
                 : await _sequences.AllocateAsync(DocumentKind.Offer, sequenceYear, floor: null, cancellationToken);
 
-            if (_sequences is IDocumentSequenceReleaser releaser && oldNumber > 0
+            var isStandardYearlyReference = ReferenceRules.TryParseDocument(
+                    offer.Reference, out var parsedType, out var parsedSeq, out _, out var parsedYear)
+                && (parsedType is nameof(OfferType.Loc) or nameof(OfferType.Int))
+                && parsedSeq == oldNumber
+                && parsedYear == oldYear;
+
+            _audit?.SetDescription($"Admin moved first-version offer from {oldYear} to {sequenceYear}");
+            _audit?.AddDetail("previousReference", DisplayReference(offer));
+
+            if (_sequences is IDocumentSequenceReleaser releaser
+                && isStandardYearlyReference
+                && oldNumber > 0
                 && !await _offers.GetAll().AnyAsync(
                     o => o.Id != id && o.SequenceYear == oldYear && o.SerialNumber == oldNumber,
                     cancellationToken))
             {
                 await releaser.ReleaseAsync(DocumentKind.Offer, oldYear, oldNumber, cancellationToken);
+                _audit?.AddDetail("freedNumber", $"{DocumentKind.Offer}:{oldYear}:{oldNumber}");
             }
-
-            _audit?.SetDescription($"Admin moved first-version offer from {oldYear} to {sequenceYear}");
-            _audit?.AddDetail("previousReference", DisplayReference(offer));
-            _audit?.AddDetail("freedNumber", $"{(DocumentKind.Offer, oldYear, oldNumber)}");
         }
 
         draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence,

@@ -1,9 +1,12 @@
+using sales_portal.core.Audit;
 using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.Services;
 using sales_portal.domain.Enums;
+using sales_portal.domain.Interfaces;
 using sales_portal.domain.Models;
+using sales_portal.infrastructure;
 using SalesPortal.Tests.TestSupport;
 using Xunit;
 
@@ -390,6 +393,69 @@ public class YearlySequenceTests
         var customerOffers = await customerService.GetOffersAsync(basics.Customer.Id, 1, 20, CancellationToken.None);
         var item = Assert.Single(customerOffers.Items);
         Assert.Equal(2026, item.SequenceYear);
+    }
+
+    [Fact]
+    public async Task Admin_year_move_releases_and_audits_standard_yearly_reference_only()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var standardAudit = new AuditContext();
+        var standardService = CreateAuditedOfferService(db.Context, store, standardAudit);
+
+        var standard = await standardService.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        var movedStandard = await standardService.UpdateAsync(
+            standard.Id, Draft(basics, new DateOnly(2027, 1, 15)), basics.User.Id, CancellationToken.None);
+
+        Assert.Equal("Loc/0001-2027/YL/TU", movedStandard.Reference);
+        Assert.Equal("Offer:2026:1", standardAudit.Details["freedNumber"]);
+        Assert.Equal(1, await store.PeekAsync(DocumentKind.Offer, 2026));
+
+        var legacy = TestFactory.AddOffer(
+            db.Context, basics, "0005/2026",
+            issueDate: new DateOnly(2026, 10, 2), serialNumber: 5);
+        legacy.SequenceYear = 2026;
+        await db.Context.SaveChangesAsync();
+
+        var legacyAudit = new AuditContext();
+        var legacyService = CreateAuditedOfferService(db.Context, store, legacyAudit);
+        var movedLegacy = await legacyService.UpdateAsync(
+            legacy.Id, Draft(basics, new DateOnly(2027, 1, 20)), basics.User.Id, CancellationToken.None);
+
+        Assert.Equal("Loc/0002-2027/YL/TU", movedLegacy.Reference);
+        Assert.False(legacyAudit.Details.ContainsKey("freedNumber"));
+        // Only #1 from the standard offer was freed in 2026; #5 was never released.
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+        Assert.Equal(2, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+    }
+
+    private static OfferService CreateAuditedOfferService(
+        sales_portal.infrastructure.Contexts.AppDbContext context,
+        IDocumentSequenceStore store,
+        IAuditContext audit)
+    {
+        var catalog = new CatalogService(
+            new Repository<PaymentTerm>(context),
+            new Repository<PackageType>(context),
+            new Repository<BankAccount>(context),
+            new Repository<CompanySettings>(context),
+            new Repository<WorkspaceSettings>(context),
+            new Repository<Customer>(context),
+            new Repository<User>(context),
+            new Repository<Material>(context));
+
+        return new OfferService(
+            new Repository<Offer>(context),
+            new Repository<OfferLine>(context),
+            new Repository<OfferLinePackaging>(context),
+            new Repository<OfferDeliveryBatch>(context),
+            new Repository<OfferDeliveryAllocation>(context),
+            catalog,
+            new OfferCalculator(new OfferDocumentBuilder()),
+            sequences: store,
+            users: new Repository<User>(context),
+            audit: audit);
     }
 
     private static OfferDraftDto Draft(SeededBasics basics, DateOnly issueDate) => new()
