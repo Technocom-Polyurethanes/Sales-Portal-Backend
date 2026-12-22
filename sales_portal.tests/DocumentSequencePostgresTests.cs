@@ -1,7 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using sales_portal.core.Services;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Models;
+using sales_portal.infrastructure;
 using sales_portal.infrastructure.Contexts;
 using Xunit;
 
@@ -124,20 +126,57 @@ ON CONFLICT (document_kind, year) DO UPDATE
             await del.SaveChangesAsync();
         }
 
-        // Delete an offer chain via customer cascade (deleting customer removes its offers).
+        // Delete one version of a multi-version chain -> releases nothing while v1 remains,
+        // then delete via CustomerService.DeleteAsync -> removes remaining chain and releases 40.
         var cascadeCustomer = new Customer { CustomerCode = "C2", Name = "Cascade", Address = "A", City = "Cairo" };
         await using (var ctx = CreateContext(ConnectionString()!))
         {
             ctx.Customers.Add(cascadeCustomer);
             await ctx.SaveChangesAsync();
-            var o = MakeOffer("Loc/0040-2026/YL/BB", 40, 2026);
-            o.CustomerId = cascadeCustomer.Id;
-            ctx.Offers.Add(o);
+
+            var v1 = MakeOffer("Loc/0040-2026/YL/BB", 40, 2026);
+            v1.CustomerId = cascadeCustomer.Id;
+            var v2 = MakeOffer("Loc/0040-2026/YL/BB", 40, 2026);
+            v2.CustomerId = cascadeCustomer.Id;
+            v2.RootOfferId = v1.Id;
+            v2.ParentOfferId = v1.Id;
+            v2.Version = 2;
+            ctx.Offers.AddRange(v1, v2);
             await ctx.SaveChangesAsync();
 
-            var c = await ctx.Customers.SingleAsync(x => x.Id == cascadeCustomer.Id);
-            ctx.Customers.Remove(c);
+            ctx.Offers.Remove(v2);
             await ctx.SaveChangesAsync();
+
+            var releasedMidChain = await ctx.Database.SqlQueryRaw<ReleasedRow>(
+                "SELECT document_kind AS \"Kind\", year AS \"Year\", number AS \"Number\" FROM released_sequence_numbers WHERE document_kind = 'offer' AND year = 2026 AND number = 40")
+                .ToListAsync();
+            Assert.Empty(releasedMidChain);
+
+            var customerService = new CustomerService(new Repository<Customer>(ctx), new Repository<Offer>(ctx));
+            Assert.True(await customerService.DeleteAsync(cascadeCustomer.Id, CancellationToken.None));
+        }
+
+        // Delete a user owning a multi-version chain via UserService.DeleteAsync -> releases 41 once.
+        var deletedUser = new User { Username = "u_del", FullName = "User Delete", Initials = "UD", PasswordHash = "x", Role = UserRole.Sales };
+        await using (var ctx = CreateContext(ConnectionString()!))
+        {
+            ctx.Users.Add(deletedUser);
+            await ctx.SaveChangesAsync();
+
+            var v1 = MakeOffer("Loc/0041-2026/YL/UD", 41, 2026);
+            v1.CreatedByUserId = deletedUser.Id;
+            v1.UpdatedByUserId = deletedUser.Id;
+            var v2 = MakeOffer("Loc/0041-2026/YL/UD", 41, 2026);
+            v2.CreatedByUserId = deletedUser.Id;
+            v2.UpdatedByUserId = deletedUser.Id;
+            v2.RootOfferId = v1.Id;
+            v2.ParentOfferId = v1.Id;
+            v2.Version = 2;
+            ctx.Offers.AddRange(v1, v2);
+            await ctx.SaveChangesAsync();
+
+            var userService = new UserService(new Repository<User>(ctx), new Repository<Offer>(ctx));
+            Assert.True(await userService.DeleteAsync(deletedUser.Id, user.Id, CancellationToken.None));
         }
 
         // Assert released numbers contain only offer kind
@@ -147,9 +186,10 @@ ON CONFLICT (document_kind, year) DO UPDATE
                 "SELECT document_kind AS \"Kind\", year AS \"Year\", number AS \"Number\" FROM released_sequence_numbers ORDER BY document_kind, number")
                 .ToListAsync();
             Assert.All(released, r => Assert.Equal("offer", r.Kind));
-            // A legacy reference never releases its number; the cascaded offer does.
+            // A legacy reference never releases its number; customer and user deletes release each chain once.
             Assert.DoesNotContain(released, r => r.Number == 5);
-            Assert.Contains(released, r => r.Number == 40 && r.Year == 2026);
+            Assert.Equal(1, released.Count(r => r.Number == 40 && r.Year == 2026));
+            Assert.Equal(1, released.Count(r => r.Number == 41 && r.Year == 2026));
             Assert.DoesNotContain(released, r => r.Kind == "purchase_order");
         }
     }
