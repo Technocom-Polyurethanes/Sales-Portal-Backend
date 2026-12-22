@@ -5,7 +5,7 @@ Source of truth for every agent and developer working on this update. Commit it 
 in `Sales-Portal-Frontend/AGENTS.md`.
 
 - **Written:** 13 Dec 2026, against backend `d0fbf65` (merge of PR #43) and frontend `93da80f` (merge of PR #56).
-- **Status:** business rules confirmed by the owner on 14, 15 and 16 Dec 2026 (section 2.3). Still open: Foreign PO currency/VAT (O1) and the payment-term code list (O2). The PO design follows the owner's sample local PO, analysed in 4.0. No source code has been changed.
+- **Status:** business rules confirmed by the owner on 14, 15 and 16 Dec 2026 (section 2.3). Currency, VAT and payment terms were answered on 20 Dec (O1, O2 closed). Still open: only the PO form code, which the owner will send. The PO design follows the owner's sample local PO, analysed in 4.0. No source code has been changed.
 - **Branches:** one major feature at a time. Read section 9.1 before creating any branch.
 - **Deadline:** tasks `P0-*` marked **[A]** must be in production **before 1 Jan 2027**. Without them the
   first 2027 documents continue the 2026 sequence instead of restarting at `0001`.
@@ -126,9 +126,9 @@ logic shared between blocks except the formatters.
 | PO materials | A `purchase_materials` table (code, name, Arabic name, unit, optional `hs_code`). Existing `Material` rows stay the sales products. A PO line is linked to it (name read live) or typed as free text. |
 | Suppliers | A `suppliers` master table. A PO stores `supplier_id` and reads the supplier's details live. Suppliers are deactivated, not cascade-deleted. |
 | PO status | `Draft → Issued → Cancelled`. Issuing requires approval. |
-| PO currency and tax | **Local PO: as on offers**, currency `EGP` (printed `LE` in English, as in the sample) and the workspace VAT default (14%), both editable. **Foreign PO: OPEN (O1).** |
+| PO currency and tax | **Currency: `EGP`, `EUR` or `USD`, on both Local and Foreign POs** (default EGP; printed `LE` / `EUR` / `USD` in English, `جنيه` and so on in Arabic, from `lib/tafqeet/currencies.ts`). **VAT: Foreign POs never have VAT** (`tax_percent` is 0 and the VAT row and field do not exist). **Local POs default to 14% and the user may change it or set 0**; the VAT row is hidden at 0 (20 Dec). |
 | PO quantities | Each line has a unit (`kg`, `ton`, `unit`, as `OfferUnitOfMeasure`). "Total quantity" is shown **per unit**, never summed across units. |
-| Payment terms | v1: **one free-text box per PO** (sample: "by direct transfer to your company bank account After 30 days from date of receipt of goods"), printed under Terms of Payment. `payment_term_code` stays nullable for the code list once O2 is answered (CAD, TT Advance, LC, 90 Days from B/L). |
+| Payment terms | A **`payment_terms` catalog** (4.2), picked per PO on Local and Foreign alike. Seeded with 7 terms: the five English ones from the owner (Cash Against Document, 60 Days from B/L, 90 Days from B/L, At Sight, L/C 60 Days from B/L), each with an owner-approved Arabic name for the Arabic PO, and two Arabic-only terms (تحويل بنكي خلال 30 يوم من تاريخ استلام الخامات, تحويل بنكي فور استلام الخامات) that print as written in either language. The catalog is editable and may grow. The owner confirmed (20 Dec) that a PO may also carry optional custom wording in `payment_terms_text`, which replaces the catalog term on the printout when filled (keeps the sample's free-text style possible). |
 | Local vs foreign | **Local** (the sample): supplier box, PO reference box with Terms of Shipment = delivery location, items without HS column, no import fields. **Foreign:** Terms of Shipment = Incoterm + port of arrival, ACID number, country of origin, and an **HS Code column** in the items table. Required documents may be selected on either; none are selected by default. |
 | ACID | **Manual header field on each Foreign PO** (`acid_number`): optional, exactly 19 digits when filled, never on `purchase_materials`, always null on Local POs. |
 | HS code | Optional, 6 to 10 digits, dots allowed. Stored on `purchase_materials.hs_code` and **per PO line** (`purchase_order_lines.hs_code`), Foreign POs only. Selecting a material fills the line from the material; the user may override it on that line, and types it by hand on a free-text line. Same convention as `contact_person` (4.4): `NULL` on a linked line inherits the material's current HS code, a value overrides it. An empty string means "no HS code for this line". It prints as the **HS Code column** of the items table on Foreign POs (decided 16 Dec); Local POs have no such column. |
@@ -190,6 +190,9 @@ rendering, which is out of scope here.
 | PO table "No." column | A row number 1, 2, 3 as on offers; packages are shown under the description like offers (16 Dec) |
 | First PO number | The first PO created in the portal may choose its starting number (the sample is 0406/2026); later ones continue (16 Dec) |
 | PO design | Follows the sample local PO and the offer design (16 Dec) |
+| PO currencies (O1) | `EGP`, `EUR`, `USD` on both Local and Foreign POs (20 Dec) |
+| PO VAT (O1) | Foreign: no VAT, ever. Local: 14% by default, editable, 0 allowed (20 Dec) |
+| PO payment terms (O2) | A catalog on Local and Foreign: Cash Against Document, 60 Days from B/L, 90 Days from B/L, At Sight, L/C 60 Days from B/L, plus two Arabic-only bank-transfer terms; English terms get an Arabic translation, the two Arabic ones are not translated (20 Dec) |
 | Numbering | **Separate yearly sequences for offers and POs** (15 Dec, replaces the shared counter); each restarts at `0001` yearly |
 | Review of POs | Mandatory for every PO version, as for offers (re-affirmed 15 Dec) |
 | HS code | Stored on each PO material and per PO line; auto-filled, overridable |
@@ -197,14 +200,13 @@ rendering, which is out of scope here.
 | Required documents | Database catalog, selected per PO |
 | Revising an issued PO | Allowed for Sales and Admin; the reference and serial never change (version number only); full review again |
 
-**Still open** (the owner will address these later; do not guess):
+**Still open:**
 
 | # | Question | Blocks |
 | --- | --- | --- |
-| O1 | **Foreign** PO currencies and VAT rules (Local POs follow the sample: EGP and 14% VAT) | P2-BE-03, P5-FE-02, P6-FE-02 |
-| O2 | The **payment-term code list** for local and foreign POs. v1 does not wait for it: payment terms are free text | – (code list is a later task) |
+| – | The **PO form code** (printed form number). The owner will send it; the field stays blank and prints nothing until then (confirmed 20 Dec) | P6-FE-02 (value only) |
 
-Neither open item blocks the numbering release or Local POs.
+This item blocks nothing: it is one setting value.
 
 ### 2.4 Admin override
 
@@ -283,7 +285,7 @@ The owner's real PO to DOW MIDEAST SYSTEMS SAE, dated 10/12/2026, one page. This
 | "Tel 002022015363086 / 002022015363174" and "Fax 002022015363150" | `suppliers.phone` (several numbers), `suppliers.fax` |
 | "Purchase Order No. 0406/2026 dated 10/12/2026" | `reference`, `po_date` (see the number note below) |
 | "AS PER Our telephone conversation dated 09/12/2026" | `as_per_type` (telephone conversation, quotation, e-mail, other), `as_per_date`, `as_per_reference` |
-| "Terms of Payment by direct transfer to your company bank account After 30 days from date of receipt of goods" | `payment_terms_text` (free text) |
+| "Terms of Payment by direct transfer to your company bank account After 30 days from date of receipt of goods" | `payment_term_id` (catalog) or the optional `payment_terms_text`; the sample's wording is now covered by the Arabic-only term or custom text |
 | "Dispatch Date : 13/12/2026" | `dispatch_date` |
 | "Terms of Shipment : OUR STORES IN BADR CITY" | `delivery_location` (Local). Foreign: Incoterm and port of arrival |
 | "TECHNOCOM TAX REGISTRATION NUMBER: 100523196" | new `company_settings.tax_registration_number` (the settings table has none today) |
@@ -436,7 +438,7 @@ are read live. There is no settings page yet, so they change through the existin
 **`purchase_orders`:** `id`, `reference varchar(100)`, `po_type` (`Loc`|`Int`), `serial_number`,
 `sequence_year`, `version`, `root_purchase_order_id`, `parent_purchase_order_id`, `supplier_id`
 (FK restrict), `contact_person` (optional override, empty = the supplier's), `created_by_user_id`, `updated_by_user_id`, `po_date`, `document_language`,
-`currency`, `payment_term_code`, `payment_terms_text`, `incoterm`, `dispatch_date`, `port_of_arrival`,
+`currency varchar(3)` (`EGP`|`EUR`|`USD`), `payment_term_id` (FK restrict, nullable), `payment_terms_text varchar(300)` (optional custom wording), `tax_percent` (Foreign always 0), `incoterm`, `dispatch_date`, `port_of_arrival`,
 `delivery_location`, `acid_number varchar(19)` (manual, Foreign only), `country_of_origin`,
 `as_per_type varchar(30)`, `as_per_date`, `as_per_reference varchar(200)`, `notes`, `form_code`, `subtotal`, `tax_percent`, `tax_amount`, `total`, `status`, `idempotency_key`,
 review columns, `xmin` concurrency token.
@@ -470,6 +472,14 @@ catalog is editable:
 `technical_safety_data_sheet`: Technical & Safety data sheet / نشرة البيانات الفنية وبيانات السلامة
 (the last two are the sample PO's wording). Arabic wording is a draft for owner approval.
 
+**`payment_terms`** (master catalog): `id`, `code varchar(50)` unique, `name` (the English wording, or the Arabic wording for an Arabic-only term), `name_ar`, `sort_order int`, `is_active`, timestamps. The printed text is `name` on an English PO and `name_ar` on an Arabic PO. Seeded (`code`: `name` / `name_ar`; Arabic wording approved by the owner on 20 Dec):
+`cash_against_document`: Cash Against Document / دفع مقابل المستندات · `days_60_bl`: 60 Days from B/L / 60 يوماً من تاريخ بوليصة الشحن ·
+`days_90_bl`: 90 Days from B/L / 90 يوماً من تاريخ بوليصة الشحن · `at_sight`: At Sight / عند الاطلاع ·
+`lc_60_bl`: L/C 60 Days from B/L / اعتماد مستندي 60 يوماً من تاريخ بوليصة الشحن ·
+`bank_transfer_30_days`: تحويل بنكي خلال 30 يوم من تاريخ استلام الخامات (same text in both columns) ·
+`bank_transfer_on_receipt`: تحويل بنكي فور استلام الخامات (same text in both columns). A term used on any PO is deactivated, not deleted.
+The owner wrote "DAYES"; the plan uses "Days".
+
 **`purchase_order_required_documents`** (replaces the old `required_documents text[]` column):
 `purchase_order_id` (FK cascade), `required_document_id` (FK **restrict**), `sort_order`;
 primary key `(purchase_order_id, required_document_id)`; index on `required_document_id`.
@@ -484,7 +494,7 @@ primary key `(purchase_order_id, required_document_id)`; index on `required_docu
 | --- | --- |
 | `AddDocumentSequences` | 4.1: `document_sequences` and `released_sequence_numbers` keyed by `document_kind`, `sequence_year` column, offer seed, the `release_document_number()` function (handles both tables) and its trigger on `offers` |
 | `AddReviewWorkflow` | review columns, `document_reviews`, `Exempt` backfill, `trg_portal_changes_notify` on `document_reviews` |
-| `AddPurchaseOrders` | `suppliers`, `purchase_materials`, `required_documents` (with the 9 seed rows), `purchase_orders`, `purchase_order_lines`, `purchase_order_line_packaging`, `purchase_order_required_documents`, the two `company_settings` columns and their seed values, change triggers on the new tables, and the release trigger on `purchase_orders` |
+| `AddPurchaseOrders` | `suppliers`, `purchase_materials`, `required_documents` (with the 9 seed rows), `payment_terms` (with the 7 seed rows), `purchase_orders`, `purchase_order_lines`, `purchase_order_line_packaging`, `purchase_order_required_documents`, the two `company_settings` columns and their seed values, change triggers on the new tables, and the release trigger on `purchase_orders` |
 
 All additive. Triggers reuse the existing `portal_changes_notify()` function. Set `lock_timeout` as the
 existing trigger migration does. Back up the database before each release. After a code rollback the old
@@ -547,13 +557,13 @@ Locked actions accept `override: true` with an optional `overrideReason` from an
 | `PATCH /{id}/status` | 409 `review.required` when issuing unapproved |
 | `DELETE /{id}` | deletes the chain |
 
-Draft request: `poType, documentLanguage, poDate, supplierId, contactPerson?, currency, paymentTermCode, paymentTermsText, incoterm, dispatchDate,
-portOfArrival, deliveryLocation, acidNumber, countryOfOrigin, requiredDocumentIds[], taxPercent,
+Draft request: `poType, documentLanguage, poDate, supplierId, contactPerson?, currency, paymentTermId, paymentTermsText?, incoterm, dispatchDate,
+portOfArrival, deliveryLocation, acidNumber, countryOfOrigin, requiredDocumentIds[], taxPercent (Local only; the server stores 0 on a Foreign PO),
 asPerType?, asPerDate?, asPerReference?, notes, parentPurchaseOrderId,
 lines[{ purchaseMaterialId?, description, hsCode?, packaging[{ packageTypeId, packages, weightPerPackageKg }], onPallets, uom, quantity?, unitPrice }]`
 (`quantity` is ignored when `packaging` is present). Detail responses add `companyTaxRegistrationNumber` and
 `approverName` from settings.
-On a Local PO the server ignores `acidNumber`, `countryOfOrigin`, `incoterm`, `portOfArrival` and every `hsCode`
+`currency` must be `EGP`, `EUR` or `USD` (400 otherwise). On a Local PO the server ignores `acidNumber`, `countryOfOrigin`, `incoterm`, `portOfArrival` and every `hsCode`
 and stores null. `hsCode` is validated (6 to 10 digits, dots allowed) when non-empty; omitted or null on a linked
 line inherits the material's. `acidNumber` is validated as 19 digits when non-empty. Line responses return
 `hsCode` (stored) and `effectiveHsCode`.
@@ -563,6 +573,8 @@ line inherits the material's. `acidNumber` is validated as 19 digits when non-em
 
 **PO materials:** `GET /api/purchase-materials` (paged, search), `GET /lookup`, `GET /next-code`, `GET /{id}`,
 `POST`, `PUT /{id}`, `DELETE /{id}` (deactivates when used on a PO). Request and response include `hsCode`.
+
+**Payment terms:** `GET /api/payment-terms` (paged, search, `isActive`), `GET /lookup` (active, ordered), `GET /{id}`, `POST` (`CatalogCreate`), `PUT /{id}` (`CatalogEdit`), `DELETE /{id}` (`CatalogDelete`; deactivates when used). Same rules and 409 on a duplicate `code` as required documents.
 
 **Required documents:** `GET /api/required-documents` (paged, search, `isActive`), `GET /lookup` (active only, ordered
 by `sortOrder`), `GET /{id}`, `POST` (`CatalogCreate`), `PUT /{id}` (`CatalogEdit`), `DELETE /{id}`
@@ -668,9 +680,9 @@ Same page frame as offers: `DocumentShell`, the existing header and footer, A4, 
 | 0 | Header (every page) | existing letterhead | ✓ | ✓ |
 | 1 | Title | PURCHASE ORDER / أمر شراء | ✓ | ✓ |
 | 2 | Left box: supplier | name; Tax registration number / الرقم الضريبي; address; city; country; Tel; Fax (rows without data are hidden; Arabic uses `name_ar`, `address_ar`, `city_ar`) | ✓ | ✓ |
-| 3 | Right box: PO facts | rows, in this order, hidden when empty: **Purchase Order No.** {reference} **dated** {date} / أمر شراء رقم … بتاريخ …; **AS PER** {as-per text} **dated** {date}; **Terms of Payment** {text} / شروط الدفع; **Dispatch Date :** {date} / تاريخ الشحن; **Terms of Shipment :** {delivery location} (Local) or {Incoterm} {port of arrival} (Foreign) / شروط الشحن; **ACID No. :** and **Country of Origin :** (Foreign only); **TECHNOCOM TAX REGISTRATION NUMBER:** {company number} / الرقم الضريبي لشركة تكنوكوم | ✓ | ✓ |
+| 3 | Right box: PO facts | rows, in this order, hidden when empty: **Purchase Order No.** {reference} **dated** {date} / أمر شراء رقم … بتاريخ …; **AS PER** {as-per text} **dated** {date}; **Terms of Payment** {payment term name in the PO language, or the custom text} / شروط الدفع; **Dispatch Date :** {date} / تاريخ الشحن; **Terms of Shipment :** {delivery location} (Local) or {Incoterm} {port of arrival} (Foreign) / شروط الشحن; **ACID No. :** and **Country of Origin :** (Foreign only); **TECHNOCOM TAX REGISTRATION NUMBER:** {company number} / الرقم الضريبي لشركة تكنوكوم | ✓ | ✓ |
 | 4 | Items table | **Local:** No. · Description · Quantity ({unit}) · Unit Price ({currency} / {unit}) · Total Price ({currency}). **Foreign:** No. · Description · **HS Code** · Quantity · Unit Price · Total Price. "No." is a row number 1, 2, 3 as on offers. Description = material name, then the packaging line under it as on offers (for example "PACKED IN DRUMS EACH KG 250 ON WOODEN PALLETS"). Arabic headings: م · البيان · الكود الجمركي · الكمية · سعر الوحدة · الإجمالي | ✓ | ✓ |
-| 5 | Totals | **TOTAL** (quantity per unit, amount); **+ 14% VAT** (rate from the PO, hidden at 0); **TOTAL INCLUDING TAXES**; then the amount in words: "Only … ." (`formatAmountInWords`) | ✓ | ✓ |
+| 5 | Totals | **TOTAL** (quantity per unit, amount); **+ 14% VAT** (Local only, rate from the PO, hidden at 0; never on a Foreign PO); **TOTAL INCLUDING TAXES**; then the amount in words: "Only … ." (`formatAmountInWords`) | ✓ | ✓ |
 | 6 | Required documents | underlined heading **Requested shipping documents:** / المستندات المطلوبة للشحن, then a dash list of the selected catalog documents; hidden when none | ✓ | ✓ |
 | 7 | Notes | ملاحظات, only when filled | ✓ | ✓ |
 | 8 | Approved by | **Approved by** / تمت الموافقة بواسطة and the company-setting name; empty space below for the stamp and signature added on paper | ✓ | ✓ |
@@ -718,7 +730,7 @@ so build the list carefully.
 | `offer.admin_override`, `po.admin_override` (metadata: lock, reason) | `offers`, `purchase_orders` |
 | `supplier.created`, `.updated`, `.deleted` | `suppliers` (new) |
 | `purchase_material.created`, `.updated`, `.deleted` | `purchase_materials` (new) |
-| `required_document.created`, `.updated`, `.deleted` | `required_documents` (new) |
+| `required_document.created`, `.updated`, `.deleted`, `payment_term.created`, `.updated`, `.deleted` | `required_documents` (new) |
 
 Each needs `All`, `Descriptions`, `[Audit]` on the action (a test fails on unmarked mutating actions) and a
 frontend label under `audit.actions` / `audit.categories`. A refused print is recorded with outcome
@@ -837,9 +849,9 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
 ### Phase 2 — Purchase orders backend
 
 - [ ] **P2-BE-01** · Backend · `database-architect` · `senior-backend`
-  - Steps: create the entities, configurations, indexes and triggers from 4.2 and 4.3, including the seeded `required_documents` and the `purchase_orders` release trigger (the function already exists from P0-BE-01); suppliers, PO materials and required documents are restricted from cascade delete.
-  - Files: new `domain/Models/Supplier.cs`, `PurchaseMaterial.cs`, `RequiredDocument.cs`, `PurchaseOrder.cs`, `PurchaseOrderLine.cs`, `PurchaseOrderRequiredDocument.cs`, `PurchaseOrderLinePackaging.cs`, `domain/Enums/PurchaseOrderStatus.cs`, `domain/Models/CompanySettings.cs`, `infrastructure/Config/` (seven), `AppDbContext.cs`, migration `AddPurchaseOrders`.
-  - Verify: migration applies and reverts on a local database; the 9 documents and the two company settings are seeded; deleting a PO chain (all versions) releases one `purchase_order` number and no `offer` number.
+  - Steps: create the entities, configurations, indexes and triggers from 4.2 and 4.3, including the seeded `required_documents` and `payment_terms` and the `purchase_orders` release trigger (the function already exists from P0-BE-01); suppliers, PO materials and required documents are restricted from cascade delete.
+  - Files: new `domain/Models/Supplier.cs`, `PurchaseMaterial.cs`, `RequiredDocument.cs`, `PaymentTerm.cs`, `PurchaseOrder.cs`, `PurchaseOrderLine.cs`, `PurchaseOrderRequiredDocument.cs`, `PurchaseOrderLinePackaging.cs`, `domain/Enums/PurchaseOrderStatus.cs`, `domain/Models/CompanySettings.cs`, `infrastructure/Config/` (eight), `AppDbContext.cs`, migration `AddPurchaseOrders`.
+  - Verify: migration applies and reverts on a local database; the 9 documents, the 7 payment terms and the two company settings are seeded; deleting a PO chain (all versions) releases one `purchase_order` number and no `offer` number.
 - [ ] **P2-BE-02** · Backend · `fullstack-developer` · `senior-backend`, `clean-code`
   - Steps: CRUD, search, lookup, next code and deactivation as in 4.5, with the catalog policies from section 3; fields as in 4.2 (several phone numbers, fax, city, tax number).
   - Files: new `core/Services/SupplierService.cs`, `core/IService/ISupplierService.cs`, `core/DTOs/SupplierDtos/`, `api/Controllers/SuppliersController.cs`, `core/Caching/ReferenceDataCache.cs` only if lookups are cached.
@@ -853,17 +865,17 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Steps: add kinds `suppliers` and `purchase-materials` (template includes an optional `hs_code` column, validated) with templates, validation, preview and apply; reuse the `import.commit` job; include both in the commit summary and notification.
   - Verify: BE check; each template imports, updates existing codes and reports bad rows, including a bad `hs_code`.
 - [ ] **P2-BE-07** · Backend · `fullstack-developer` · `senior-backend` (do before P2-BE-04)
-  - Files: new `core/Services/RequiredDocumentService.cs`, `core/IService/IRequiredDocumentService.cs`, `core/DTOs/RequiredDocumentDtos/`, `api/Controllers/RequiredDocumentsController.cs`, `core/Audit/AuditActions.cs`, `core/Notifications/NotificationTypes.cs`, `NotificationAudience.cs`, `core/Live/ChangeTopics.cs`, `api/Controllers/AuditLogsController.cs`.
-  - Steps: endpoints in 4.5 under the catalog policies, deactivate instead of delete when referenced, audit actions, notifications and the `required_documents` topic from section 7.
-  - Verify: `tests/RequiredDocumentServiceTests.cs`: Sales and Accountant create, Accountant and Admin edit, duplicate code gives 409, a referenced document deactivates, `lookup` returns active documents only; `AuditUnitTests` and `LiveUpdateTests` pass.
+  - Files: new `core/Services/RequiredDocumentService.cs`, `PaymentTermService.cs`, `core/IService/IRequiredDocumentService.cs`, `IPaymentTermService.cs`, `core/DTOs/RequiredDocumentDtos/`, `PaymentTermDtos/`, `api/Controllers/RequiredDocumentsController.cs`, `PaymentTermsController.cs`, `core/Audit/AuditActions.cs`, `core/Notifications/NotificationTypes.cs`, `NotificationAudience.cs`, `core/Live/ChangeTopics.cs`, `api/Controllers/AuditLogsController.cs`.
+  - Steps: endpoints in 4.5 for required documents and payment terms under the catalog policies, deactivate instead of delete when referenced, audit actions, notifications and the `required_documents` topic from section 7 (payment terms share it).
+  - Verify: `tests/RequiredDocumentServiceTests.cs`, `PaymentTermServiceTests.cs`: Sales and Accountant create, Accountant and Admin edit, duplicate code gives 409, a referenced document or term deactivates, `lookup` returns active rows only, the 7 payment terms seed; `AuditUnitTests` and `LiveUpdateTests` pass.
 - [ ] **P2-BE-08** · Backend · `fullstack-developer` · `senior-backend`
   - Files: `domain/Models/CompanySettings.cs`, `infrastructure/Config/` (company settings configuration), `core/DTOs/SettingsDtos/`, `core/Services/SettingsService.cs`, `tests/ReferenceDataTests.cs`.
   - Steps: expose `taxRegistrationNumber` and `purchaseApproverName` in the settings DTOs and `PUT /api/settings` (`SettingsWrite`); the migration seeds both (P2-BE-01).
   - Verify: BE check; Admin can change both, others get 403; the PO detail returns the current values.
-- [ ] **P2-BE-03** · Backend · `fullstack-developer` · `senior-backend` (Foreign currency and VAT per O1)
-  - Steps: money rules from 4.2, local/foreign rules from 2.2 (Local PO drops ACID, HS codes and import fields), ACID and HS validation, effective HS code (4.4), line quantity from packaging rows (as offers) and per-unit totals, payment terms as free text, currency and VAT as on offers (Foreign defaults wait for O1), document data built from current records (4.4).
+- [ ] **P2-BE-03** · Backend · `fullstack-developer` · `senior-backend` 
+  - Steps: money rules from 4.2, local/foreign rules from 2.2 (Local PO drops ACID, HS codes and import fields), ACID and HS validation, effective HS code (4.4), line quantity from packaging rows (as offers) and per-unit totals, payment term from the catalog or optional custom text, currency limited to EGP, EUR and USD, VAT 0 forced on Foreign and defaulting to 14% on Local, document data built from current records (4.4).
   - Files: new `core/Calculations/PurchaseOrderRules.cs`, `core/Services/PurchaseOrderCalculator.cs`, `PurchaseOrderDocumentBuilder.cs`.
-  - Verify: tests that rebuild the sample PO exactly (4.0: 20,000 + 210 kg, 2,728,350.00, 381,969.00, 3,110,319.00), rounding, per-unit quantities, ACID (19 digits) and HS rules, effective HS code (inherit, override, empty), local omitting import fields.
+  - Verify: tests that a Foreign PO stores 0 VAT, a bad currency is refused, the payment term prints in the PO language, and that rebuild the sample PO exactly (4.0: 20,000 + 210 kg, 2,728,350.00, 381,969.00, 3,110,319.00), rounding, per-unit quantities, ACID (19 digits) and HS rules, effective HS code (inherit, override, empty), local omitting import fields.
 - [ ] **P2-BE-04** · Backend · `fullstack-developer` · `senior-backend`, `senior-architect`
   - Files: new `core/Services/PurchaseOrderService.cs` (split by concern; `OfferService.cs` at 1,252 lines is the pattern to avoid), `IPurchaseOrderService.cs`, `core/DTOs/PurchaseOrderDtos/`, `api/Controllers/PurchaseOrdersController.cs`, `ReviewService.cs`.
   - Steps: endpoints in 4.5; sequence of kind `purchase_order`; idempotency; required documents through the join table; `revise` from an `Issued` latest version creating a `Draft`, `NotSubmitted` version with the same reference as the source and no new number; review, print and issue gates apply to every version.
@@ -918,7 +930,7 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
 
 - [ ] **P4-FE-07** · Frontend · `frontend-developer` · `react-best-practices`, `a11y-audit`
   - Files: new `features/required-documents/` (`api.ts`, `types.ts`, `pages/RequiredDocumentsPage.tsx`, `components/RequiredDocumentDialog.tsx`), `app/router.tsx` (`/purchase-documents`), `navigation.ts`, `lib/live/topics.ts`, `features/notifications/types.ts`, `formatters.ts`, `features/audit/` labels, `i18n/en.json`, `ar.json`.
-  - Steps: list and dialog patterned on `features/customers/`, with search for a long list; Arabic and English names, sort order, active switch; under Purchasing in the sidebar; hide write actions by catalog permissions.
+  - Steps: list and dialog patterned on `features/customers/`, with search for a long list; Arabic and English names, sort order, active switch; a second tab on the same page for payment terms with the same dialog; under Purchasing in the sidebar; hide write actions by catalog permissions.
   - Verify: FE check; a document added or deactivated in one tab shows in another without reload; RTL and keyboard pass.
 - [ ] **P4-FE-06** · Frontend · `frontend-developer` · `react-best-practices`, `webapp-testing`
   - Files: `features/import/types.ts`, `labels.ts`, `components/SourcePicker.tsx`, `PreviewTable.tsx`, `ResultSummary.tsx`, `HistoryTable.tsx`, `src/mock/import.ts`, `importApply.ts`, `i18n/en.json`, `ar.json`.
@@ -931,8 +943,8 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Steps: draft model, local storage restore, idempotency key and per-step rules; per-line `hsCode` (Foreign only), packaging rows and `onPallets`, `asPer*` fields, `requiredDocumentIds`, and revision drafts prefilled from an issued version.
   - Files: `features/purchase-orders/{draft,draftStorage,stepValidation,builderInit}.ts`, patterned on the offer files; storage key namespaced `technocom.poBuilder.`.
   - Verify: tests for restore, idempotency key, per-step validation (ACID 19 digits, HS format), local/foreign switch dropping ACID, HS codes and import values from the payload, a revision draft carrying the source lines with their HS overrides.
-- [ ] **P5-FE-02** · Frontend · `frontend-developer` · `frontend-design`, `emil-design-eng`, `ui-ux-pro-max` (Foreign currency and VAT per O1)
-  - Steps: build the five steps; picking a supplier shows its current details, with an optional contact person for this PO; lines are picked from PO materials or typed as free text, each with packaging rows (package type, packages, weight each; reuse the offer builder's packaging editor), an "on wooden pallets" switch and a description tail generated as in the sample, and quantity calculated from packaging; on a Foreign PO each line shows an HS code field filled from the material, editable, with a visible "overridden" state and a reset to the material's value; the ACID number is a manual field in the Import step (Foreign only); the "As per" fields (type, date, reference) are in the Terms step; the Required documents step is a searchable multi-select of active catalog documents (none selected by default, a link to the catalog for users who may add); Sales ends with "Submit for review".
+- [ ] **P5-FE-02** · Frontend · `frontend-developer` · `frontend-design`, `emil-design-eng`, `ui-ux-pro-max`
+  - Steps: build the five steps; picking a supplier shows its current details, with an optional contact person for this PO; lines are picked from PO materials or typed as free text, each with packaging rows (package type, packages, weight each; reuse the offer builder's packaging editor), an "on wooden pallets" switch and a description tail generated as in the sample, and quantity calculated from packaging; on a Foreign PO each line shows an HS code field filled from the material, editable, with a visible "overridden" state and a reset to the material's value; the ACID number is a manual field in the Import step (Foreign only); the Terms step holds the "As per" fields (type, date, reference), a payment-term select from the catalog with an optional custom-text box, a currency select (EGP, EUR, USD) and, on Local only, a VAT field defaulting to 14%; the Required documents step is a searchable multi-select of active catalog documents (none selected by default, a link to the catalog for users who may add); Sales ends with "Submit for review".
   - Files: `features/purchase-orders/pages/PurchaseOrderBuilderPage.tsx`, `components/builder/` (steps: Supplier, Terms and shipping, Items, Import and documents, Review).
   - Verify: FE check; live totals equal `POST /calculate`.
 - [ ] **P5-FE-03** · Frontend · `frontend-developer` · `frontend-design`, `impeccable`
@@ -946,7 +958,7 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Steps: follow 6.1 in order, with no visual change to offers; apply O3 once answered.
   - Files: `pdf/shared/DocumentShell.tsx`, `OfferDocument.tsx`, `PrintProvider.tsx`, `OfferDocumentPreview.tsx`.
   - Verify: existing PDF tests unchanged; before and after screenshots of one EN and one AR offer match.
-- [ ] **P6-FE-02** · Frontend · `frontend-developer` · `frontend-design`, `taste` (Foreign currency and VAT per O1)
+- [ ] **P6-FE-02** · Frontend · `frontend-developer` · `frontend-design`, `taste`
   - Steps: build the blocks in 6.2 inside `DocumentShell`, following the sample PO (4.0): two-box top, items table with packaging lines and the HS Code column on Foreign, totals with amount in words, requested shipping documents, and the Approved by block; each block its own component so v1 feedback can change one block.
   - Files: `pdf/PurchaseOrderDocument.tsx`, `pdf/sections/SupplierBlock.tsx`, `PurchaseItemsTable.tsx`, `ImportDataBlock.tsx`, `RequiredDocuments.tsx`, `pdf/templates/purchaseOrder.{en,ar}.ts`, `features/purchase-orders/document.ts`, `features/settings/types.ts`.
   - Verify: `pdf/purchaseOrderDocument.test.tsx` for local/foreign × EN/AR; HS Code column only on Foreign; a test that reproduces the sample PO's figures and wording; reference prints left to right in Arabic; no documents block when none selected.
@@ -1015,7 +1027,7 @@ Each row is one branch, with the same name in each repo it touches. Work top to 
 | 5 | `feat/shared-document-layout` | P6-FE-01 | O3 |
 | 6 | `feat/purchasing-catalogs` (was `feat/suppliers-and-po-materials`) | P2-BE-01, P2-BE-02, P2-BE-05, P2-BE-07, P3 (supplier, material and required-document parts), P4-FE-02 and P4-FE-04 (supplier parts), P4-FE-05, P4-FE-07 | Suppliers, PO materials with HS code, required documents catalog |
 | 7 | `feat/file-imports` | P2-BE-06, P4-FE-06 | Includes `hs_code` column |
-| 8 | `feat/purchase-orders` | P2-BE-03, P2-BE-04, P2-BE-08, rest of P3, P4-FE-02, PO blocks of P4-FE-03, P5, P6-FE-02, P6-FE-03 | Foreign currency and VAT need O1. Includes PO revisions (same reference). After it ships, expect refinements from the business team (section 1) |
+| 8 | `feat/purchase-orders` | P2-BE-03, P2-BE-04, P2-BE-08, rest of P3, P4-FE-02, PO blocks of P4-FE-03, P5, P6-FE-02, P6-FE-03 | Includes PO revisions (same reference). After it ships, expect refinements from the business team (section 1) |
 | 9 | `feat/release-verification` | P7 | Full regression |
 
 **Gate: do not create the next branch until all of these are true for the current one.**
@@ -1050,6 +1062,7 @@ when its last part is done; log each part.
 
 | Date | Questions answered | Decisions changed |
 | --- | --- | --- |
+| 20 Dec 2026 (rev. 6) | O1 and O2 answered; Arabic payment terms approved; custom payment text kept; form code left blank; coding not yet approved, owner reviewing rev. 6 | Currencies EGP, EUR, USD on both PO types; no VAT on Foreign POs, Local 14% editable; payment terms become a catalog with 7 seeded terms (5 English with Arabic translation, 2 Arabic-only), usable on Local and Foreign |
 | 16 Dec 2026 (rev. 5) | Sample PO analysed; O3, O4, O5 closed; O6 to O8 and document wording answered | No `REV` marker (serial unchanged across versions); HS Code column on Foreign; letterhead stays fixed; "Approved by Yehia Lotfy" block from a company setting; No. column is a row number; first PO number chosen by the owner; 9 seeded documents; PO design follows the sample |
 | 16 Dec 2026 (rev. 4) | O4 clarified, O5 deferred | Superseded by rev. 5 |
 | 15 Dec 2026 (rev. 3) | Stakeholder feedback on purchasing | Separate offer and PO counters (reverses the shared counter); review re-affirmed for offers and every PO version; HS code on materials and per PO line; ACID kept manual per Foreign PO; required documents become a catalog; issued POs can be revised (the `REV` prefix was dropped in rev. 5); new open items O4 and O5 (REV part superseded by rev. 5) |
@@ -1066,3 +1079,4 @@ when its last part is done; log each part.
 | 2026-12-15 | plan (rev. 3) | both | – | Revised 4.1 SQL run on PostgreSQL 16 (separate counters, release with REV handling, superseded by rev. 5, parallel allocation); no code run | Stakeholder feedback applied; changed P0-BE-01, P0-BE-02, P0-BE-03, P0-FE-01, P2-BE-01 to P2-BE-06, P2-BE-04, P3-BE-01, P3-BE-04, P4-FE-05, P4-FE-06, P5-FE-01 to P5-FE-03, P6-FE-02; added P2-BE-07, P4-FE-07; branch 6 renamed `feat/purchasing-catalogs`; open O4, O5 | P0-BE-01 |
 | 2026-12-16 | plan (rev. 4) | both | – | Documents only | superseded by rev. 5; changed 2.3, 2.2, 5, 6.2, P2-BE-04, P6-FE-02, 9.1 | P0-BE-01 |
 | 2026-12-16 | plan (rev. 5) | both | – | Plan SQL re-run on PostgreSQL 16 without `REV`; no code run | Sample PO 0406/2026 analysed (new 4.0); `REV` removed; HS Code column; Approved-by block; company tax number and approver name settings; line packaging; 9 seeded documents; closed O3 to O5; added P2-BE-08; changed 2.1, 2.2, 2.3, 4.1, 4.2, 4.3, 4.5, 5, 6.2, P0-BE-02, P0-BE-03, P0-FE-01, P2-BE-01 to P2-BE-04, P4-FE-04, P4-FE-07, P5-FE-01 to P5-FE-03, P6-FE-02, 9.1 | P0-BE-01 |
+| 2026-12-20 | plan (rev. 6) | both | – | Documents only | O1, O2 closed; added `payment_terms` catalog (4.2, 4.3, 4.5, 7.2); changed 2.2, 2.3, 4.0, 6.2, P2-BE-01, P2-BE-03, P2-BE-07, P4-FE-07, P5-FE-02, P6-FE-02, 9.1 | P0-BE-01 |
