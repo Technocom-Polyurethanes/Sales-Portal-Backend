@@ -79,6 +79,17 @@ the bearer token rather than `EventSource`, because `EventSource` cannot set hea
 
 ---
 
+### Releasing yearly numbering (migration `AddDocumentSequences`)
+
+Release before 1 January 2027, otherwise the first 2027 offers continue the 2026 numbers.
+
+1. Back up the database.
+2. Set `Database__AutoMigrate=true`.
+3. Merge and deploy the backend first, then the frontend.
+4. Compare the `offer` rows of `document_sequences` with the highest offer number of each year.
+5. Check `GET /api/offers/next-sequence?offerType=Loc&issueDate=2027-01-01` returns `1`,
+   and a 2026 date returns the previous highest number + 1.
+
 ## 3. First-Login Bootstrap
 
 On the very first deployment the `Users` table is empty and nobody can log in. The app supports an **environment-driven bootstrap**:
