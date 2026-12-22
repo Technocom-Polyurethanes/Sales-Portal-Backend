@@ -329,6 +329,69 @@ public class YearlySequenceTests
         Assert.True(await releasedOnlyStore.HasCounterAsync(DocumentKind.Offer));
     }
 
+    [Fact]
+    public async Task Child_version_of_legacy_offer_preserves_serial_year_and_creator_initials()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var creatorA = new User
+        {
+            Username = "creatorA",
+            FullName = "Ahmed Ali",
+            Initials = "AA",
+            PasswordHash = "not-used",
+            Role = UserRole.Sales
+        };
+        db.Context.Users.Add(creatorA);
+        await db.Context.SaveChangesAsync();
+
+        var legacy = TestFactory.AddOffer(
+            db.Context, basics, "3089/OCT./YL/AA",
+            issueDate: new DateOnly(2026, 10, 15), serialNumber: 0);
+        legacy.CreatedByUserId = creatorA.Id;
+        legacy.UpdatedByUserId = creatorA.Id;
+        legacy.SequenceYear = 0;
+        await db.Context.SaveChangesAsync();
+
+        var offerService = TestFactory.CreateOfferService(db.Context);
+        var child = await offerService.CreateAsync(new OfferDraftDto
+        {
+            OfferType = OfferType.Loc,
+            IssueDate = new DateOnly(2027, 1, 5),
+            CustomerId = basics.Customer.Id,
+            PaymentTermId = basics.PaymentTerm.Id,
+            ParentOfferId = legacy.Id
+        }, basics.User.Id, CancellationToken.None);
+
+        Assert.Equal(3089, child.SerialNumber);
+        Assert.Equal(2026, child.SequenceYear);
+        Assert.Equal("Loc/3089-2026/YL/AA", child.Reference);
+        Assert.Equal(creatorA.Id, child.CreatedByUserId);
+    }
+
+    [Fact]
+    public async Task DisplayReference_and_customer_offers_use_sequence_year()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var legacy = TestFactory.AddOffer(
+            db.Context, basics, "3089/OCT./YL/TU",
+            issueDate: new DateOnly(2027, 1, 5), serialNumber: 3089);
+        legacy.SequenceYear = 2026;
+        await db.Context.SaveChangesAsync();
+
+        var offerService = TestFactory.CreateOfferService(db.Context);
+        var detail = await offerService.GetByIdAsync(legacy.Id, CancellationToken.None);
+        Assert.NotNull(detail);
+        Assert.Equal("Loc/3089-2026/YL/TU", detail!.Reference);
+        Assert.Equal(2026, detail.SequenceYear);
+
+        var customerService = TestFactory.CreateCustomerService(db.Context);
+        var customerOffers = await customerService.GetOffersAsync(basics.Customer.Id, 1, 20, CancellationToken.None);
+        var item = Assert.Single(customerOffers.Items);
+        Assert.Equal(2026, item.SequenceYear);
+    }
+
     private static OfferDraftDto Draft(SeededBasics basics, DateOnly issueDate) => new()
     {
         OfferType = OfferType.Loc,

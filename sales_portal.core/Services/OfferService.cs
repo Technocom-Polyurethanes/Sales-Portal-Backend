@@ -362,8 +362,7 @@ public class OfferService : IOfferService
 
             var sequence = 0;
             var sequenceYear = draft.IssueDate.Year;
-            var creator = (await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true)).CreatedBy;
-            var initials = ReferenceRules.InitialsFrom(creator?.Initials, creator?.FullName);
+            string? initials = null;
 
             // A new version belongs to the chain of its parent and never consumes a number.
             if (draft.ParentOfferId is Guid parentOfferId)
@@ -371,21 +370,34 @@ public class OfferService : IOfferService
                 var parent = await _offers.GetAll()
                     .AsNoTracking()
                     .Where(o => o.Id == parentOfferId)
-                    .Select(o => new { o.RootOfferId, o.Reference, o.SerialNumber, o.SequenceYear, o.CreatedByUserId })
+                    .Select(o => new
+                    {
+                        o.RootOfferId,
+                        o.Reference,
+                        o.SerialNumber,
+                        o.SequenceYear,
+                        o.IssueDate,
+                        o.CreatedByUserId
+                    })
                     .FirstOrDefaultAsync(cancellationToken)
                     ?? throw new NotFoundException("The parent offer was not found.");
 
                 if (ReferenceRules.TryParse(parent.Reference, out _, out var parentSequence, out var parentInitials, out var parentYear))
                 {
                     sequence = parentSequence;
-                    initials = parentInitials;
-                    if (parentYear > 0) sequenceYear = parentYear;
+                    if (!string.IsNullOrWhiteSpace(parentInitials))
+                        initials = parentInitials;
+                    sequenceYear = parent.SequenceYear > 0
+                        ? parent.SequenceYear
+                        : (parentYear > 0 ? parentYear : parent.IssueDate.Year);
                 }
                 else
                 {
-                    sequence = parent.SerialNumber;
+                    sequence = parent.SerialNumber > 0
+                        ? parent.SerialNumber
+                        : (ReferenceRules.TryGetSequence(parent.Reference, out var legacySequence) ? legacySequence : 0);
+                    sequenceYear = parent.SequenceYear > 0 ? parent.SequenceYear : parent.IssueDate.Year;
                 }
-                if (parent.SequenceYear > 0) sequenceYear = parent.SequenceYear;
 
                 draft.RootOfferId = parent.RootOfferId;
                 creatorUserId = parent.CreatedByUserId;
@@ -404,11 +416,16 @@ public class OfferService : IOfferService
                     : await _sequences.AllocateAsync(DocumentKind.Offer, sequenceYear, floor, cancellationToken);
             }
 
+            var catalog = await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true);
+            if (string.IsNullOrWhiteSpace(initials))
+            {
+                initials = ReferenceRules.InitialsFrom(catalog.CreatedBy?.Initials, catalog.CreatedBy?.FullName);
+            }
+
             draft.SerialNumber = sequence;
             draft.SequenceYear = sequenceYear;
             draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence, initials, sequenceYear);
 
-            var catalog = await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true);
             var calculation = _calculator.Calculate(draft, catalog);
             ThrowIfInvalid(calculation);
 
@@ -953,7 +970,7 @@ public class OfferService : IOfferService
                     ? sequence
                     : offer.SerialNumber,
                 ReferenceRules.InitialsFrom(offer.CreatedBy?.Initials, offer.CreatedBy?.FullName),
-                offer.IssueDate.Year);
+                offer.SequenceYear > 0 ? offer.SequenceYear : offer.IssueDate.Year);
 
     private static OfferDraftDto MapToDraft(Offer offer)
     {
