@@ -225,6 +225,54 @@ public class YearlySequenceTests
         Assert.Equal(3, next.SuggestedSequence);
     }
 
+    [Fact]
+    public async Task Sort_by_serialNumber_orders_by_sequence_year_then_serial_regardless_of_issue_month()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var reused = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0005-2026/YL/AA",
+            issueDate: new DateOnly(2026, 12, 22), serialNumber: 5);
+        reused.SequenceYear = 2026;
+        var higher2026 = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0402-2026/YL/AA",
+            issueDate: new DateOnly(2026, 11, 30), serialNumber: 402);
+        higher2026.SequenceYear = 2026;
+        var revisedIn2027 = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0402-2026/YL/AA",
+            version: 2, issueDate: new DateOnly(2027, 1, 5), serialNumber: 402);
+        revisedIn2027.RootOfferId = higher2026.RootOfferId;
+        revisedIn2027.SequenceYear = 2026;
+        var first2027 = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0001-2027/YL/AA",
+            issueDate: new DateOnly(2027, 1, 5), serialNumber: 1);
+        first2027.SequenceYear = 2027;
+        await db.Context.SaveChangesAsync();
+
+        var service = TestFactory.CreateOfferService(db.Context);
+
+        var desc = await service.GetListAsync(
+            new OfferQueryParamsDto { SortBy = "serialNumber", SortDir = "desc" },
+            CancellationToken.None);
+        Assert.Equal(
+            new[] { "Loc/0001-2027/YL/AA", "Loc/0402-2026/YL/AA", "Loc/0005-2026/YL/AA" },
+            desc.Items.Select(o => o.Reference));
+
+        var asc = await service.GetListAsync(
+            new OfferQueryParamsDto { SortBy = "serialNumber" },
+            CancellationToken.None);
+        Assert.Equal(
+            new[] { "Loc/0005-2026/YL/AA", "Loc/0402-2026/YL/AA", "Loc/0001-2027/YL/AA" },
+            asc.Items.Select(o => o.Reference));
+
+        var byId = await service.GetListAsync(
+            new OfferQueryParamsDto { SortBy = "id", SortDir = "desc" },
+            CancellationToken.None);
+        Assert.Equal(
+            new[] { "Loc/0402-2026/YL/AA", "Loc/0001-2027/YL/AA", "Loc/0005-2026/YL/AA" },
+            byId.Items.Select(o => o.Reference));
+    }
+
     private static OfferDraftDto Draft(SeededBasics basics, DateOnly issueDate) => new()
     {
         OfferType = OfferType.Loc,

@@ -107,28 +107,31 @@ public class OfferService : IOfferService
 
         var sortBy = (query.SortBy ?? string.Empty).Trim().ToLowerInvariant();
 
-        // Without an explicit direction the offer number sorts ascending and every other column
-        // keeps its previous default of newest/largest first.
-        var isIdSort = sortBy is "" or "id" or "number" or "serialnumber";
+        // Without an explicit direction the offer number / serial sorts ascending and every other
+        // column keeps its previous default of newest/largest first.
+        var isIdSort = sortBy is "" or "id" or "number";
+        var isSerialSort = sortBy is "serialnumber" or "sequence";
         var ascending = string.IsNullOrWhiteSpace(query.SortDir)
-            ? isIdSort
+            ? isIdSort || isSerialSort
             : string.Equals(query.SortDir, "asc", StringComparison.OrdinalIgnoreCase);
 
-        IOrderedQueryable<Offer> ordered = isIdSort
-            ? (ascending ? offers.OrderByDisplayedId() : offers.OrderByDisplayedIdDescending())
-            : (sortBy, ascending) switch
-            {
-                ("createdat", true) => offers.OrderBy(o => o.CreatedAt),
-                ("createdat", false) => offers.OrderByDescending(o => o.CreatedAt),
-                ("reference", true) => offers.OrderBy(o => o.Reference),
-                ("reference", false) => offers.OrderByDescending(o => o.Reference),
-                ("total", true) => offers.OrderBy(o => o.Total),
-                ("total", false) => offers.OrderByDescending(o => o.Total),
-                ("issuedate", true) => offers.OrderBy(o => o.IssueDate),
-                ("issuedate", false) => offers.OrderByDescending(o => o.IssueDate),
-                (_, true) => offers.OrderBy(o => o.UpdatedAt),
-                _ => offers.OrderByDescending(o => o.UpdatedAt)
-            };
+        IOrderedQueryable<Offer> ordered = (sortBy, ascending) switch
+        {
+            ("" or "id" or "number", true) => offers.OrderByDisplayedId(),
+            ("" or "id" or "number", false) => offers.OrderByDisplayedIdDescending(),
+            ("serialnumber" or "sequence", true) => offers.OrderBySerialNumber(),
+            ("serialnumber" or "sequence", false) => offers.OrderBySerialNumberDescending(),
+            ("createdat", true) => offers.OrderBy(o => o.CreatedAt),
+            ("createdat", false) => offers.OrderByDescending(o => o.CreatedAt),
+            ("reference", true) => offers.OrderBy(o => o.Reference),
+            ("reference", false) => offers.OrderByDescending(o => o.Reference),
+            ("total", true) => offers.OrderBy(o => o.Total),
+            ("total", false) => offers.OrderByDescending(o => o.Total),
+            ("issuedate", true) => offers.OrderBy(o => o.IssueDate),
+            ("issuedate", false) => offers.OrderByDescending(o => o.IssueDate),
+            (_, true) => offers.OrderBy(o => o.UpdatedAt),
+            _ => offers.OrderByDescending(o => o.UpdatedAt)
+        };
 
         var totalCount = await offers.CountAsync(cancellationToken);
         var items = await ordered

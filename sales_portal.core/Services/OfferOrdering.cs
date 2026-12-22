@@ -22,6 +22,18 @@ public static class OfferOrdering
             .ThenByDescending(o => o.SerialNumber)
             .ThenByDescending(o => o.Version);
 
+    public static IOrderedQueryable<Offer> OrderBySerialNumber(this IQueryable<Offer> offers)
+        => offers
+            .OrderBy(o => o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year)
+            .ThenBy(o => o.SerialNumber)
+            .ThenBy(o => o.Version);
+
+    public static IOrderedQueryable<Offer> OrderBySerialNumberDescending(this IQueryable<Offer> offers)
+        => offers
+            .OrderByDescending(o => o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year)
+            .ThenByDescending(o => o.SerialNumber)
+            .ThenByDescending(o => o.Version);
+
     public static IOrderedEnumerable<Offer> OrderByDisplayedIdInMemory(this IEnumerable<Offer> offers)
         => offers
             .OrderBy(o => o.IssueDate.Year)
