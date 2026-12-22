@@ -1,0 +1,220 @@
+using sales_portal.core.Calculations;
+using sales_portal.core.DTOs;
+using sales_portal.core.Exceptions;
+using sales_portal.core.Services;
+using sales_portal.domain.Enums;
+using sales_portal.domain.Models;
+using SalesPortal.Tests.TestSupport;
+using Xunit;
+
+namespace SalesPortal.Tests;
+
+public class YearlySequenceTests
+{
+    [Fact]
+    public async Task Sequence_resets_at_a_new_year()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var service = TestFactory.CreateOfferService(db.Context);
+
+        var first2026 = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        var second2026 = await service.CreateAsync(Draft(basics, new DateOnly(2026, 11, 1)), basics.User.Id, CancellationToken.None);
+        var first2027 = await service.CreateAsync(Draft(basics, new DateOnly(2027, 1, 1)), basics.User.Id, CancellationToken.None);
+
+        Assert.Equal("Loc/0001-2026/YL/TU", first2026.Reference);
+        Assert.Equal("Loc/0002-2026/YL/TU", second2026.Reference);
+        Assert.Equal("Loc/0001-2027/YL/TU", first2027.Reference);
+        Assert.Equal(2026, first2026.SequenceYear);
+        Assert.Equal(2027, first2027.SequenceYear);
+        var preview = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2027, 2, 1));
+        Assert.Equal(2, preview.SuggestedSequence);
+    }
+
+    [Fact]
+    public async Task Offer_and_PO_counters_are_independent_in_the_fake_store()
+    {
+        var store = new InMemoryDocumentSequenceStore();
+
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.PurchaseOrder, 2026, null));
+        Assert.Equal(2, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+        Assert.Equal(2, await store.AllocateAsync(DocumentKind.PurchaseOrder, 2026, null));
+
+        store.Release(DocumentKind.PurchaseOrder, 2026, 1);
+        Assert.Equal(3, await store.PeekAsync(DocumentKind.Offer, 2026));
+        Assert.Equal(1, await store.PeekAsync(DocumentKind.PurchaseOrder, 2026));
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.Offer, 2027, null));
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.PurchaseOrder, 2026, null));
+    }
+
+    [Fact]
+    public async Task Revision_keeps_the_identical_reference_and_consumes_no_number()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var service = TestFactory.CreateOfferService(db.Context);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        var previewBefore = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 12, 1));
+
+        var revision = await service.ReviseAsync(first.Id, basics.User.Id, CancellationToken.None);
+
+        Assert.Equal(first.Reference, revision.Reference);
+        Assert.Equal(first.SerialNumber, revision.SerialNumber);
+        Assert.Equal(first.SequenceYear, revision.SequenceYear);
+        Assert.Equal(2, revision.Version);
+        var previewAfter = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 12, 1));
+        Assert.Equal(previewBefore.SuggestedSequence, previewAfter.SuggestedSequence);
+    }
+
+    [Fact]
+    public async Task Revision_in_a_later_year_keeps_the_original_number_and_year()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var service = TestFactory.CreateOfferService(db.Context, sequences: store);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        var revision = await service.CreateAsync(new OfferDraftDto
+        {
+            OfferType = OfferType.Loc,
+            IssueDate = new DateOnly(2027, 5, 1),
+            CustomerId = basics.Customer.Id,
+            PaymentTermId = basics.PaymentTerm.Id,
+            ParentOfferId = first.Id
+        }, basics.User.Id, CancellationToken.None);
+
+        Assert.Equal(first.Reference, revision.Reference);
+        Assert.Equal(2026, revision.SequenceYear);
+        Assert.Equal(2, revision.Version);
+        Assert.Equal(1, await store.PeekAsync(DocumentKind.Offer, 2027));
+    }
+
+    [Fact]
+    public void Four_prefixes_and_legacy_references_are_parsed()
+    {
+        Assert.True(ReferenceRules.TryParseDocument(
+            "Loc/0042-2026/YL/JD", out var locType, out var locSeq, out var locInitials, out var locYear));
+        Assert.Equal(("Loc", 42, "JD", 2026), (locType, locSeq, locInitials, locYear));
+
+        Assert.True(ReferenceRules.TryParseDocument(
+            "Int/0043-2027/YL/AB", out var intType, out var intSeq, out _, out var intYear));
+        Assert.Equal(("Int", 43, 2027), (intType, intSeq, intYear));
+
+        Assert.True(ReferenceRules.TryParseDocument(
+            "PO-Loc/0406-2026/YL/AA", out var poLocType, out var poLocSeq, out var poLocInitials, out var poLocYear));
+        Assert.Equal(("PO-Loc", 406, "AA", 2026), (poLocType, poLocSeq, poLocInitials, poLocYear));
+
+        Assert.True(ReferenceRules.TryParseDocument(
+            "PO-Int/0007-2025/YL/BB", out var poIntType, out var poIntSeq, out _, out _));
+        Assert.Equal(("PO-Int", 7), (poIntType, poIntSeq));
+
+        Assert.True(ReferenceRules.TryParseDocument("0001/2026", out var legacyType, out var legacySeq, out _, out var legacyYear));
+        Assert.Equal(("Legacy", 1, 2026), (legacyType, legacySeq, legacyYear));
+        Assert.True(ReferenceRules.TryGetSequence("3089/OCT./YL/AA", out var octSeq));
+        Assert.Equal(3089, octSeq);
+        Assert.True(ReferenceRules.TryGetSequence("PO-Loc/0406-2026/YL/AA", out var poSeq));
+        Assert.Equal(406, poSeq);
+        Assert.Equal("PO-Loc/0406-2026/YL/AA", ReferenceRules.BuildPurchaseOrder("PO-Loc", 406, "aa", 2026));
+    }
+
+    [Fact]
+    public async Task Cross_year_change_of_a_first_version_is_rejected_for_non_admin()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var sales = new User
+        {
+            Username = "sales",
+            FullName = "Sales User",
+            Initials = "SU",
+            PasswordHash = "not-used",
+            Role = UserRole.Sales
+        };
+        db.Context.Users.Add(sales);
+        await db.Context.SaveChangesAsync();
+
+        var service = TestFactory.CreateOfferService(db.Context);
+        var created = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => service.UpdateAsync(
+            created.Id, Draft(basics, new DateOnly(2027, 1, 15)), sales.Id, CancellationToken.None));
+
+        Assert.Contains("2026", error.Message);
+        Assert.Contains("Admin", error.Message);
+    }
+
+    [Fact]
+    public async Task Admin_cross_year_override_takes_a_number_in_the_new_year_and_frees_the_old_one()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var service = TestFactory.CreateOfferService(db.Context, sequences: store);
+
+        var created = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        var updated = await service.UpdateAsync(
+            created.Id, Draft(basics, new DateOnly(2027, 1, 15)), basics.User.Id, CancellationToken.None);
+
+        Assert.Equal(2027, updated.SequenceYear);
+        Assert.Equal("Loc/0001-2027/YL/TU", updated.Reference);
+        Assert.Equal(1, await store.PeekAsync(DocumentKind.Offer, 2026));
+        Assert.Equal(1, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+    }
+
+    [Fact]
+    public async Task Idempotent_replay_consumes_only_one_number()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var service = TestFactory.CreateOfferService(db.Context);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None, "replay-key");
+        var replay = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None, "replay-key");
+
+        Assert.Equal(first.Id, replay.Id);
+        Assert.Equal("Loc/0001-2026/YL/TU", first.Reference);
+        var preview = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 10, 2));
+        Assert.Equal(2, preview.SuggestedSequence);
+    }
+
+    [Fact]
+    public async Task Freed_number_in_the_fake_store_is_used_before_the_counter()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var store = new InMemoryDocumentSequenceStore();
+        var service = TestFactory.CreateOfferService(db.Context, sequences: store);
+
+        var first = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+        await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+
+        Assert.True(await service.DeleteAsync(first.Id, CancellationToken.None));
+        store.Release(DocumentKind.Offer, 2026, 1);
+
+        var preview = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 12, 1));
+        Assert.Equal(1, preview.SuggestedSequence);
+        Assert.Equal("Loc/0001-2026/YL/TU", preview.SuggestedReference);
+
+        var reused = await service.CreateAsync(Draft(basics, new DateOnly(2026, 12, 1)), basics.User.Id, CancellationToken.None);
+        Assert.Equal("Loc/0001-2026/YL/TU", reused.Reference);
+        var next = await service.GetNextSequenceAsync(
+            OfferType.Loc, basics.User.Id, CancellationToken.None, new DateOnly(2026, 12, 2));
+        Assert.Equal(3, next.SuggestedSequence);
+    }
+
+    private static OfferDraftDto Draft(SeededBasics basics, DateOnly issueDate) => new()
+    {
+        OfferType = OfferType.Loc,
+        IssueDate = issueDate,
+        CustomerId = basics.Customer.Id,
+        PaymentTermId = basics.PaymentTerm.Id
+    };
+}

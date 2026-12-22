@@ -11,8 +11,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using sales_portal.domain.Enums;
+using sales_portal.domain.Interfaces;
 using sales_portal.domain.Models;
 using sales_portal.infrastructure.Contexts;
+using SalesPortal.Tests.TestSupport;
 using Xunit;
 
 namespace SalesPortal.Tests;
@@ -77,6 +79,8 @@ public class SalesPortalApiFactory : WebApplicationFactory<Program>
     private const string JwtIssuer = "SalesPortalAPI";
     private const string JwtAudience = "SalesPortalClient";
 
+    public InMemoryDocumentSequenceStore Sequences { get; } = new();
+
     public SalesPortalApiFactory()
     {
         Environment.SetEnvironmentVariable("JWT_SECRET", JwtSecret);
@@ -106,6 +110,8 @@ public class SalesPortalApiFactory : WebApplicationFactory<Program>
                 options.UseInMemoryDatabase(databaseName)
                     .ConfigureWarnings(warnings =>
                         warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+            services.RemoveAll<IDocumentSequenceStore>();
+            services.AddSingleton<IDocumentSequenceStore>(Sequences);
         });
     }
 

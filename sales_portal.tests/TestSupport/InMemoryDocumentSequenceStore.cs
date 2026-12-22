@@ -1,10 +1,10 @@
-﻿using sales_portal.domain.Enums;
+using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
 
 namespace SalesPortal.Tests.TestSupport;
 
 /// <summary>In-memory stand-in for EF InMemory tests. One counter and one freed list per (kind, year).</summary>
-public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore
+public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceReleaser
 {
     private readonly object _gate = new();
     private readonly Dictionary<(DocumentKind Kind, int Year), int> _counters = new();
@@ -58,10 +58,50 @@ public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore
         }
     }
 
+    public Task ReleaseAsync(DocumentKind kind, int year, int number, CancellationToken cancellationToken = default)
+    {
+        Release(kind, year, number);
+        return Task.CompletedTask;
+    }
+
+    public void Seed(DocumentKind kind, int year, int lastValue)
+    {
+        lock (_gate)
+        {
+            var key = (kind, year);
+            if (!_counters.TryGetValue(key, out var current) || lastValue > current)
+                _counters[key] = lastValue;
+        }
+    }
+
+    public bool HasAny(DocumentKind kind)
+    {
+        lock (_gate)
+        {
+            return _counters.Keys.Any(k => k.Kind == kind) || _freed.Keys.Any(k => k.Kind == kind);
+        }
+    }
+
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            _counters.Clear();
+            _freed.Clear();
+        }
+    }
+
     private void EnsureSeed((DocumentKind Kind, int Year) key, int? floor)
     {
-        if (_counters.ContainsKey(key)) return;
         if (floor.HasValue && floor.Value > 1)
-            _counters[key] = floor.Value - 1;
+        {
+            _counters.TryGetValue(key, out var current);
+            var target = floor.Value - 1;
+            if (target > current) _counters[key] = target;
+            return;
+        }
+
+        if (!_counters.ContainsKey(key))
+            _counters[key] = 0;
     }
 }

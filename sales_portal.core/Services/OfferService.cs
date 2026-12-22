@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using sales_portal.core.Audit;
 using sales_portal.core.Caching;
 using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
@@ -27,6 +28,9 @@ public class OfferService : IOfferService
     private readonly IReferenceDataCache _cache;
     private readonly ICurrentActor? _actor;
     private readonly INotificationPublisher? _publisher;
+    private readonly IDocumentSequenceStore? _sequences;
+    private readonly IRepository<User>? _users;
+    private readonly IAuditContext? _audit;
 
     public OfferService(
         IRepository<Offer> offers,
@@ -38,11 +42,17 @@ public class OfferService : IOfferService
         IOfferCalculator calculator,
         IReferenceDataCache? cache = null,
         ICurrentActor? actor = null,
-        INotificationPublisher? publisher = null)
+        INotificationPublisher? publisher = null,
+        IDocumentSequenceStore? sequences = null,
+        IRepository<User>? users = null,
+        IAuditContext? audit = null)
     {
         _cache = cache ?? NoReferenceDataCache.Instance;
         _actor = actor;
         _publisher = publisher;
+        _sequences = sequences;
+        _users = users;
+        _audit = audit;
         _offers = offers;
         _offerLines = offerLines;
         _offerLinePackagings = offerLinePackagings;
@@ -131,6 +141,7 @@ public class OfferService : IOfferService
                 Reference = o.Reference,
                 OfferType = o.OfferType,
                 SerialNumber = o.SerialNumber,
+                SequenceYear = o.SequenceYear,
                 Version = o.Version,
                 CustomerId = o.CustomerId,
                 CustomerName = o.Customer.Name,
@@ -251,6 +262,7 @@ public class OfferService : IOfferService
                 Reference = o.Reference,
                 OfferType = o.OfferType,
                 SerialNumber = o.SerialNumber,
+                SequenceYear = o.SequenceYear,
                 Version = o.Version,
                 CustomerId = o.CustomerId,
                 CustomerName = o.Customer.Name,
@@ -290,40 +302,23 @@ public class OfferService : IOfferService
         CancellationToken cancellationToken,
         DateOnly? issueDate = null)
     {
-        var allOffers = _offers.GetAll().AsNoTracking();
-        var maxSeq = await allOffers
-            .MaxAsync(o => (int?)o.SerialNumber, cancellationToken) ?? 0;
-
-        // Older rows may not have a stored serial number, so also read it from their
-        // reference. New references carry it as the second segment, legacy ones as the first.
-        var references = await allOffers
-            .Select(o => o.Reference)
-            .ToListAsync(cancellationToken);
-
-        foreach (var reference in references)
-        {
-            if (ReferenceRules.TryGetSequence(reference, out var parsed) && parsed > maxSeq)
-            {
-                maxSeq = parsed;
-            }
-        }
-
-        var suggestedSequence = maxSeq + 1;
+        var year = issueDate?.Year ?? DateTime.UtcNow.Year;
+        var suggestedSequence = _sequences == null
+            ? await LegacyMaxAsync(cancellationToken) + 1
+            : await _sequences.PeekAsync(DocumentKind.Offer, year, cancellationToken);
 
         var catalog = await _catalogService.GetOfferCatalogAsync(null, currentUserId, cancellationToken);
         var initials = ReferenceRules.InitialsFrom(
             catalog.CreatedBy?.Initials,
             catalog.CreatedBy?.FullName);
+        var isFirst = await IsFreshInstallAsync(cancellationToken);
 
         return new OfferNextSequenceDto
         {
             SuggestedSequence = suggestedSequence,
-            SuggestedReference = ReferenceRules.Build(
-                offerType,
-                suggestedSequence,
-                initials,
-                issueDate?.Year ?? DateTime.UtcNow.Year),
-            IsFirstOffer = references.Count == 0
+            SuggestedReference = ReferenceRules.Build(offerType, suggestedSequence, initials, year),
+            IsFirstOffer = isFirst,
+            IsFirstDocument = isFirst
         };
     }
 
@@ -353,72 +348,81 @@ public class OfferService : IOfferService
             }
         }
 
-        // The reference is always generated here and a client value is ignored. A new
-        // offer may start from a higher sequence than the suggested one; numbering then continues from it.
-        var next = await GetNextSequenceAsync(draft.OfferType.Value, currentUserId, cancellationToken);
-        ReferenceRules.TryParse(next.SuggestedReference, out _, out _, out var initials);
-        // Only the first offer may choose its number; later ones always take the next free one.
-        var sequence = next.IsFirstOffer
-            ? Math.Max(draft.SerialNumber, next.SuggestedSequence)
-            : next.SuggestedSequence;
-
-        draft.Version = draft.Version <= 0 ? 1 : draft.Version;
-        var creatorUserId = currentUserId;
-        draft.CreatedByUserId = creatorUserId;
-        draft.Status = OfferStatus.Draft;
-        draft.RootOfferId = null;
-
-        // A new version belongs to the chain of its parent, whatever reference it carries.
-        // The server owns the version number, the client value is only used for a new chain.
-        if (draft.ParentOfferId is Guid parentOfferId)
-        {
-            var parent = await _offers.GetAll()
-                .AsNoTracking()
-                .Where(o => o.Id == parentOfferId)
-                .Select(o => new { o.RootOfferId, o.Reference, o.SerialNumber, o.CreatedByUserId })
-                .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new NotFoundException("The parent offer was not found.");
-
-            // A new version keeps the number of its offer; only the type segment follows the draft.
-            if (ReferenceRules.TryParse(parent.Reference, out _, out var parentSequence, out var parentInitials))
-            {
-                sequence = parentSequence;
-                initials = parentInitials;
-            }
-            else if (parent.SerialNumber > 0)
-            {
-                sequence = parent.SerialNumber;
-            }
-
-            draft.RootOfferId = parent.RootOfferId;
-            // The offer keeps the person who started it; the user saving the new version is only its editor.
-            creatorUserId = parent.CreatedByUserId;
-            draft.CreatedByUserId = creatorUserId;
-            draft.Version = await _offers.GetAll()
-                .Where(o => o.RootOfferId == parent.RootOfferId)
-                .MaxAsync(o => o.Version, cancellationToken) + 1;
-        }
-
-        draft.SerialNumber = sequence;
-        draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence, initials, draft.IssueDate.Year);
-
-        var catalog = await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true);
-        var calculation = _calculator.Calculate(draft, catalog);
-        ThrowIfInvalid(calculation);
-
-        await EnsureReferenceIsFreeAsync(calculation.Draft, excludeOfferId: null, cancellationToken);
-
-        var offer = new Offer();
-        ApplyCalculatedOffer(offer, calculation, creatorUserId, currentUserId);
-        offer.IdempotencyKey = key;
-        await _offers.AddAsync(offer);
-        await MarkNewChildrenAsAddedAsync(offer);
-
         await using var transaction = await _offers.BeginTransactionAsync(cancellationToken);
         try
         {
+            draft.Version = draft.Version <= 0 ? 1 : draft.Version;
+            var creatorUserId = currentUserId;
+            draft.CreatedByUserId = creatorUserId;
+            draft.Status = OfferStatus.Draft;
+            draft.RootOfferId = null;
+
+            var sequence = 0;
+            var sequenceYear = draft.IssueDate.Year;
+            var initials = ReferenceRules.InitialsFrom(
+                (await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true)).CreatedBy?.Initials,
+                null);
+
+            // A new version belongs to the chain of its parent and never consumes a number.
+            if (draft.ParentOfferId is Guid parentOfferId)
+            {
+                var parent = await _offers.GetAll()
+                    .AsNoTracking()
+                    .Where(o => o.Id == parentOfferId)
+                    .Select(o => new { o.RootOfferId, o.Reference, o.SerialNumber, o.SequenceYear, o.CreatedByUserId })
+                    .FirstOrDefaultAsync(cancellationToken)
+                    ?? throw new NotFoundException("The parent offer was not found.");
+
+                if (ReferenceRules.TryParse(parent.Reference, out _, out var parentSequence, out var parentInitials, out var parentYear))
+                {
+                    sequence = parentSequence;
+                    initials = parentInitials;
+                    if (parentYear > 0) sequenceYear = parentYear;
+                }
+                else
+                {
+                    sequence = parent.SerialNumber;
+                }
+                if (parent.SequenceYear > 0) sequenceYear = parent.SequenceYear;
+
+                draft.RootOfferId = parent.RootOfferId;
+                creatorUserId = parent.CreatedByUserId;
+                draft.CreatedByUserId = creatorUserId;
+                draft.Version = await _offers.GetAll()
+                    .Where(o => o.RootOfferId == parent.RootOfferId)
+                    .MaxAsync(o => o.Version, cancellationToken) + 1;
+            }
+            else
+            {
+                var floor = await IsFreshInstallAsync(cancellationToken) && draft.SerialNumber > 1
+                    ? draft.SerialNumber
+                    : (int?)null;
+                sequence = _sequences == null
+                    ? (floor ?? await LegacyMaxAsync(cancellationToken) + 1)
+                    : await _sequences.AllocateAsync(DocumentKind.Offer, sequenceYear, floor, cancellationToken);
+            }
+
+            draft.SerialNumber = sequence;
+            draft.SequenceYear = sequenceYear;
+            draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence, initials, sequenceYear);
+
+            var catalog = await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true);
+            var calculation = _calculator.Calculate(draft, catalog);
+            ThrowIfInvalid(calculation);
+
+            await EnsureReferenceIsFreeAsync(calculation.Draft, excludeOfferId: null, cancellationToken);
+
+            var offer = new Offer();
+            ApplyCalculatedOffer(offer, calculation, creatorUserId, currentUserId);
+            offer.IdempotencyKey = key;
+            await _offers.AddAsync(offer);
+            await MarkNewChildrenAsAddedAsync(offer);
+
             await _offers.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            PublishCreatedAsync(offer);
+            return await GetByIdAsync(offer.Id, cancellationToken)
+                ?? throw new NotFoundException("Offer was not found after creation.");
         }
         catch (DbUpdateException)
         {
@@ -439,17 +443,6 @@ public class OfferService : IOfferService
             }
             throw new ConflictException("An offer with this reference and version already exists.");
         }
-
-        _cache.Invalidate(CacheRegions.Offers);
-        _publisher.PublishInBackground(NotificationEventFactory.Create(
-            _actor,
-            NotificationTypes.OfferCreated,
-            "offer",
-            offer.Id,
-            offer.Reference));
-
-        return await GetByIdAsync(offer.Id, cancellationToken)
-            ?? throw new NotFoundException("Offer was not found after creation.");
     }
 
     public async Task<OfferDetailDto> UpdateAsync(
@@ -476,14 +469,49 @@ public class OfferService : IOfferService
             throw new ValidationException("Offer type is required.");
         }
 
-        // The reference is never taken from the client: the offer keeps its number and
-        // initials and only the type segment follows the selected offer type.
-        draft.Reference = ReferenceRules.WithTypeAndYear(DisplayReference(offer), draft.OfferType.Value, draft.IssueDate.Year);
+        // The reference is never taken from the client: the offer keeps its number,
+        // initials and sequence year; only the type segment follows the selected offer type.
+        var sequenceYear = offer.SequenceYear > 0 ? offer.SequenceYear : offer.IssueDate.Year;
+        var sequence = offer.SerialNumber > 0
+            ? offer.SerialNumber
+            : (ReferenceRules.TryGetSequence(DisplayReference(offer), out var parsedSequence) ? parsedSequence : 0);
 
-        if (ReferenceRules.TryGetSequence(draft.Reference, out var sequence))
+        if (offer.Version == 1 && draft.IssueDate.Year != sequenceYear)
         {
-            draft.SerialNumber = sequence;
+            if (!await IsAdminAsync(currentUserId, cancellationToken))
+            {
+                throw new ValidationException(
+                    $"The issue date must stay in {sequenceYear}; only an Admin may move a first-version offer to another year.");
+            }
+
+            // Admin override (2.3): move v1 to the new year, take a number there and free the old one.
+            var oldYear = sequenceYear;
+            var oldNumber = sequence;
+            sequenceYear = draft.IssueDate.Year;
+            sequence = _sequences == null
+                ? await LegacyMaxAsync(cancellationToken) + 1
+                : await _sequences.AllocateAsync(DocumentKind.Offer, sequenceYear, floor: null, cancellationToken);
+
+            if (_sequences is IDocumentSequenceReleaser releaser && oldNumber > 0
+                && !await _offers.GetAll().AnyAsync(
+                    o => o.Id != id && o.SequenceYear == oldYear && o.SerialNumber == oldNumber,
+                    cancellationToken))
+            {
+                await releaser.ReleaseAsync(DocumentKind.Offer, oldYear, oldNumber, cancellationToken);
+            }
+
+            _audit?.SetDescription($"Admin moved first-version offer from {oldYear} to {sequenceYear}");
+            _audit?.AddDetail("previousReference", DisplayReference(offer));
+            _audit?.AddDetail("freedNumber", $"{(DocumentKind.Offer, oldYear, oldNumber)}");
         }
+
+        draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence,
+            ReferenceRules.TryParse(DisplayReference(offer), out _, out _, out var initials)
+                ? initials
+                : ReferenceRules.InitialsFrom(offer.CreatedBy?.Initials, offer.CreatedBy?.FullName),
+            sequenceYear);
+        draft.SerialNumber = sequence;
+        draft.SequenceYear = sequenceYear;
 
         draft.Version = draft.Version <= 0 ? offer.Version : draft.Version;
         draft.RootOfferId = offer.RootOfferId;
@@ -843,6 +871,7 @@ public class OfferService : IOfferService
             Reference = DisplayReference(offer),
             OfferType = offer.OfferType,
             SerialNumber = offer.SerialNumber,
+            SequenceYear = offer.SequenceYear > 0 ? offer.SequenceYear : offer.IssueDate.Year,
             Version = offer.Version,
             ParentOfferId = offer.ParentOfferId,
             RootOfferId = offer.RootOfferId,
@@ -929,6 +958,7 @@ public class OfferService : IOfferService
             Reference = DisplayReference(offer),
             OfferType = offer.OfferType,
             SerialNumber = offer.SerialNumber,
+            SequenceYear = offer.SequenceYear > 0 ? offer.SequenceYear : offer.IssueDate.Year,
             Version = offer.Version,
             ParentOfferId = offer.ParentOfferId,
             RootOfferId = offer.RootOfferId,
@@ -1033,6 +1063,7 @@ public class OfferService : IOfferService
         offer.OfferType = draft.OfferType ?? OfferType.Loc;
         offer.SerialNumber = draft.SerialNumber;
         offer.Version = draft.Version <= 0 ? 1 : draft.Version;
+        offer.SequenceYear = draft.SequenceYear > 0 ? draft.SequenceYear : draft.IssueDate.Year;
         offer.ParentOfferId = draft.ParentOfferId;
         offer.RootOfferId = draft.RootOfferId ?? offer.Id;
         offer.CustomerId = draft.CustomerId;
@@ -1167,6 +1198,54 @@ public class OfferService : IOfferService
     {
         await _offerLines.AddRangeAsync(offer.Lines);
         await _deliveryBatches.AddRangeAsync(offer.DeliveryBatches);
+    }
+
+    private async Task<int> LegacyMaxAsync(CancellationToken cancellationToken)
+    {
+        var max = await _offers.GetAll().AsNoTracking()
+            .MaxAsync(o => (int?)o.SerialNumber, cancellationToken) ?? 0;
+        var references = await _offers.GetAll().AsNoTracking()
+            .Select(o => o.Reference)
+            .ToListAsync(cancellationToken);
+        foreach (var reference in references)
+        {
+            if (ReferenceRules.TryGetSequence(reference, out var parsed) && parsed > max)
+                max = parsed;
+        }
+        return max;
+    }
+
+    private async Task<bool> IsFreshInstallAsync(CancellationToken cancellationToken)
+    {
+        if (await _offers.GetAll().AsNoTracking().AnyAsync(cancellationToken))
+            return false;
+        if (_sequences == null)
+            return true;
+
+        // A counter row means this kind already has a sequence even when all documents were deleted.
+        var peek = await _sequences.PeekAsync(DocumentKind.Offer, DateTime.UtcNow.Year, cancellationToken);
+        return peek <= 1;
+    }
+
+    private async Task<bool> IsAdminAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (_users == null) return false;
+        var role = await _users.GetAll().AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => (UserRole?)u.Role)
+            .FirstOrDefaultAsync(cancellationToken);
+        return role == UserRole.Admin;
+    }
+
+    private void PublishCreatedAsync(Offer offer)
+    {
+        _cache.Invalidate(CacheRegions.Offers);
+        _publisher.PublishInBackground(NotificationEventFactory.Create(
+            _actor,
+            NotificationTypes.OfferCreated,
+            "offer",
+            offer.Id,
+            offer.Reference));
     }
 
     private static bool IsValidStatusTransition(OfferStatus current, OfferStatus next)

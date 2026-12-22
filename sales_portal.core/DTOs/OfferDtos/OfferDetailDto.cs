@@ -8,6 +8,8 @@ public class OfferDetailDto
     public string Reference { get; set; } = string.Empty;
     public OfferType OfferType { get; set; }
     public int SerialNumber { get; set; }
+    /// <summary>Calendar year the serial belongs to; fixed at creation and unchanged between versions.</summary>
+    public int SequenceYear { get; set; }
     public int Version { get; set; }
     public Guid? ParentOfferId { get; set; }
     public Guid RootOfferId { get; set; }

@@ -40,7 +40,8 @@ internal static class TestFactory
     public static OfferService CreateOfferService(
         AppDbContext context,
         ICurrentActor? actor = null,
-        INotificationPublisher? publisher = null)
+        INotificationPublisher? publisher = null,
+        sales_portal.domain.Interfaces.IDocumentSequenceStore? sequences = null)
     {
         var catalog = new CatalogService(
             new Repository<PaymentTerm>(context),
@@ -61,7 +62,29 @@ internal static class TestFactory
             catalog,
             new OfferCalculator(new OfferDocumentBuilder()),
             actor: actor,
-            publisher: publisher);
+            publisher: publisher,
+            sequences: sequences ?? CreateSequenceStore(context),
+            users: new Repository<User>(context));
+    }
+
+    public static global::SalesPortal.Tests.TestSupport.InMemoryDocumentSequenceStore CreateSequenceStore(AppDbContext context)
+    {
+        var store = new global::SalesPortal.Tests.TestSupport.InMemoryDocumentSequenceStore();
+        var offers = context.Offers.AsNoTracking().ToList();
+        foreach (var yearGroup in offers.GroupBy(o => o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year))
+        {
+            var max = 0;
+            foreach (var offer in yearGroup)
+            {
+                var n = offer.SerialNumber;
+                if (sales_portal.core.Calculations.ReferenceRules.TryGetSequence(offer.Reference, out var parsed) && parsed > n)
+                    n = parsed;
+                if (n > max) max = n;
+            }
+            if (max > 0)
+                store.Seed(DocumentKind.Offer, yearGroup.Key, max);
+        }
+        return store;
     }
 
     public static CustomerService CreateCustomerService(

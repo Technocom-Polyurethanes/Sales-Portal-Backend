@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
@@ -6,7 +6,7 @@ using sales_portal.infrastructure.Contexts;
 
 namespace sales_portal.infrastructure.Contexts;
 
-public class DocumentSequenceStore : IDocumentSequenceStore
+public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceReleaser
 {
     private readonly AppDbContext _db;
 
@@ -85,6 +85,20 @@ public class DocumentSequenceStore : IDocumentSequenceStore
             .ToListAsync(cancellationToken);
 
         return rows.Single();
+    }
+
+    public async Task ReleaseAsync(DocumentKind kind, int year, int number, CancellationToken cancellationToken = default)
+    {
+        await _db.Database.ExecuteSqlRawAsync(
+            @"INSERT INTO released_sequence_numbers (document_kind, year, number)
+              VALUES (@kind, @year, @number) ON CONFLICT DO NOTHING;",
+            new object[]
+            {
+                new NpgsqlParameter("kind", ToDbValue(kind)),
+                new NpgsqlParameter("year", year),
+                new NpgsqlParameter("number", number)
+            },
+            cancellationToken);
     }
 
     internal static string ToDbValue(DocumentKind kind) => kind switch

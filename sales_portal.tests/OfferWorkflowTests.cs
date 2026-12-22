@@ -163,13 +163,14 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         var seed = await SeedAsync();
         using var client = _factory.CreateAuthenticatedClient(seed.User.Id);
 
-        // The tests of this class share one database, so start from an empty offers table.
+        // The tests of this class share one database and sequence store, so start from a fresh install.
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.Offers.RemoveRange(await db.Offers.ToListAsync());
             await db.SaveChangesAsync();
         }
+        _factory.Sequences.Reset();
 
         var next = await ReadJsonAsync(await client.GetAsync("/api/offers/next-sequence?offerType=Loc"));
         Assert.True(next.GetProperty("isFirstOffer").GetBoolean());
@@ -209,13 +210,13 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
     }
 
     [Fact]
-    public async Task Changing_the_issue_date_rewrites_the_year_of_the_reference()
+    public async Task Admin_moving_a_first_version_to_another_year_takes_a_new_number()
     {
         var seed = await SeedAsync();
         using var client = _factory.CreateAuthenticatedClient(seed.User.Id);
         var created = await CreateAndReadAsync(client, BuildPayload(seed, "ignored"));
         var id = created.GetProperty("id").GetGuid();
-        ReferenceRules.TryParse(created.GetProperty("reference").GetString(), out _, out var sequence, out _);
+        var oldYear = created.GetProperty("sequenceYear").GetInt32();
 
         var payload = BuildPayload(seed, "Loc/1/YL/ZZ");
         payload["issueDate"] = "2027-01-15";
@@ -223,7 +224,10 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await ReadJsonAsync(response);
-        Assert.Equal($"Loc/{sequence:0000}-2027/YL/TU", updated.GetProperty("reference").GetString());
+        Assert.Equal(2027, updated.GetProperty("sequenceYear").GetInt32());
+        Assert.Equal("2027-01-15", updated.GetProperty("issueDate").GetString());
+        Assert.EndsWith("-2027/YL/TU", updated.GetProperty("reference").GetString());
+        Assert.NotEqual(oldYear, updated.GetProperty("sequenceYear").GetInt32());
     }
 
     [Fact]
