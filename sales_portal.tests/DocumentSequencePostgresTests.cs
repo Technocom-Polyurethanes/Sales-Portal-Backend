@@ -130,7 +130,7 @@ ON CONFLICT (document_kind, year) DO UPDATE
         {
             ctx.Customers.Add(cascadeCustomer);
             await ctx.SaveChangesAsync();
-            var o = MakeOffer("Loc/0002-2026/YL/BB", 2, 2026);
+            var o = MakeOffer("Loc/0040-2026/YL/BB", 40, 2026);
             o.CustomerId = cascadeCustomer.Id;
             ctx.Offers.Add(o);
             await ctx.SaveChangesAsync();
@@ -147,8 +147,9 @@ ON CONFLICT (document_kind, year) DO UPDATE
                 "SELECT document_kind AS \"Kind\", year AS \"Year\", number AS \"Number\" FROM released_sequence_numbers ORDER BY document_kind, number")
                 .ToListAsync();
             Assert.All(released, r => Assert.Equal("offer", r.Kind));
-            Assert.Contains(released, r => r.Number == 5 && r.Year == 2026);
-            Assert.Contains(released, r => r.Number == 2 && r.Year == 2026);
+            // A legacy reference never releases its number; the cascaded offer does.
+            Assert.DoesNotContain(released, r => r.Number == 5);
+            Assert.Contains(released, r => r.Number == 40 && r.Year == 2026);
             Assert.DoesNotContain(released, r => r.Kind == "purchase_order");
         }
     }

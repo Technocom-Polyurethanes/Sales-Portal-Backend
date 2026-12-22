@@ -168,6 +168,21 @@ public class YearlySequenceTests
     }
 
     [Fact]
+    public async Task A_creator_without_stored_initials_gets_them_from_the_full_name()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        basics.User.Initials = string.Empty;
+        basics.User.FullName = "Mona Adel";
+        await db.Context.SaveChangesAsync();
+        var service = TestFactory.CreateOfferService(db.Context);
+
+        var created = await service.CreateAsync(Draft(basics, new DateOnly(2026, 10, 1)), basics.User.Id, CancellationToken.None);
+
+        Assert.Equal("Loc/0001-2026/YL/MA", created.Reference);
+    }
+
+    [Fact]
     public async Task Idempotent_replay_consumes_only_one_number()
     {
         using var db = new TestDatabase();

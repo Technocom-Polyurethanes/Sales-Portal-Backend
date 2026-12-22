@@ -359,9 +359,8 @@ public class OfferService : IOfferService
 
             var sequence = 0;
             var sequenceYear = draft.IssueDate.Year;
-            var initials = ReferenceRules.InitialsFrom(
-                (await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true)).CreatedBy?.Initials,
-                null);
+            var creator = (await LoadCatalogAsync(draft, cancellationToken, useDefaultBanks: true)).CreatedBy;
+            var initials = ReferenceRules.InitialsFrom(creator?.Initials, creator?.FullName);
 
             // A new version belongs to the chain of its parent and never consumes a number.
             if (draft.ParentOfferId is Guid parentOfferId)
@@ -476,6 +475,10 @@ public class OfferService : IOfferService
             ? offer.SerialNumber
             : (ReferenceRules.TryGetSequence(DisplayReference(offer), out var parsedSequence) ? parsedSequence : 0);
 
+        // One transaction for the number change and the save: a failed save must not
+        // consume the new number or free the old one while this offer still holds it.
+        await using var transaction = await _offers.BeginTransactionAsync(cancellationToken);
+
         if (offer.Version == 1 && draft.IssueDate.Year != sequenceYear)
         {
             if (!await IsAdminAsync(currentUserId, cancellationToken))
@@ -534,7 +537,6 @@ public class OfferService : IOfferService
             throw new ConflictException("An offer with this reference and version already exists.");
         }
 
-        await using var transaction = await _offers.BeginTransactionAsync(cancellationToken);
         try
         {
             RemoveOfferChildren(offer);

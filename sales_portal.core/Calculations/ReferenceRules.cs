@@ -87,7 +87,7 @@ public static class ReferenceRules
             return true;
         }
 
-        // Legacy 0000/YYYY (or 0000/YYYY/...) — read sequence (and year) only.
+        // Legacy 0000/YYYY (or 0000/YYYY/...): read sequence (and year) only.
         var segments = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (segments.Length >= 2
             && int.TryParse(segments[0], out sequence)
