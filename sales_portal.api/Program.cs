@@ -328,6 +328,12 @@ using (var scope = app.Services.CreateScope())
         await dbContext.Database.MigrateAsync();
     }
 
+    if (dbContext.Database.IsRelational())
+    {
+        var sequenceStore = scope.ServiceProvider.GetRequiredService<IDocumentSequenceStore>();
+        await sequenceStore.SyncAsync();
+    }
+
     // The demo admin account is a development convenience only.
     await DbInitializer.SeedAsync(dbContext, seedDemoUser: app.Environment.IsDevelopment());
     

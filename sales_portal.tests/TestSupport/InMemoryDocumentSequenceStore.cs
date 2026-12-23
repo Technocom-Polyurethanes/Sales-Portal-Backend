@@ -47,6 +47,9 @@ public sealed class InMemoryDocumentSequenceStore : IDocumentSequenceStore, IDoc
     public Task<bool> HasCounterAsync(DocumentKind kind, CancellationToken cancellationToken = default)
         => Task.FromResult(HasAny(kind));
 
+    public Task SyncAsync(CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
     public void Release(DocumentKind kind, int year, int number)
     {
         lock (_gate)

@@ -194,6 +194,87 @@ ON CONFLICT (document_kind, year) DO UPDATE
         }
     }
 
+    [Fact]
+    public async Task Sync_and_runtime_guards_heal_lagging_counter_and_occupied_released_numbers()
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionString())) return;
+
+        await using var setup = await PrepareAsync();
+
+        var user = new User { Username = "u_sync", FullName = "U Sync", Initials = "US", PasswordHash = "x", Role = UserRole.Admin };
+        var customer = new Customer { CustomerCode = "CS1", Name = "Cust Sync", Address = "A", City = "Cairo" };
+        var pt = new PaymentTerm { Code = "ts", Label = "T", LabelAr = "T", Days = 0 };
+        setup.AddRange(user, customer, pt);
+        await setup.SaveChangesAsync();
+
+        // Simulate migration having seeded 420 before offers 421..425 were created by older code (sequence_year = 0).
+        await setup.Database.ExecuteSqlRawAsync(
+            "INSERT INTO document_sequences (document_kind, year, last_value) VALUES ('offer', 2026, 420);");
+
+        for (var serial = 421; serial <= 425; serial++)
+        {
+            var id = Guid.NewGuid();
+            setup.Offers.Add(new Offer
+            {
+                Id = id,
+                RootOfferId = id,
+                Reference = $"Loc/{serial:0000}-2026/YL/US",
+                OfferType = OfferType.Loc,
+                SerialNumber = serial,
+                SequenceYear = 0,
+                Version = 1,
+                CustomerId = customer.Id,
+                CreatedByUserId = user.Id,
+                UpdatedByUserId = user.Id,
+                IssueDate = new DateOnly(2026, 12, 22),
+                DueDate = new DateOnly(2026, 12, 22),
+                PaymentTermId = pt.Id,
+                Status = OfferStatus.Draft,
+                SnapshotJson = "{}"
+            });
+        }
+        await setup.SaveChangesAsync();
+
+        // Stale occupied number 421 and genuinely free deleted number 419.
+        await setup.Database.ExecuteSqlRawAsync(
+            "INSERT INTO released_sequence_numbers (document_kind, year, number) VALUES ('offer', 2026, 421), ('offer', 2026, 419);");
+
+        await using (var ctx = CreateContext(ConnectionString()!))
+        {
+            var store = new DocumentSequenceStore(ctx);
+            Assert.Equal(419, await store.PeekAsync(DocumentKind.Offer, 2026));
+            Assert.Equal(419, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+            // Runtime guard must skip stale occupied 421 and advance past existing 425.
+            Assert.Equal(426, await store.PeekAsync(DocumentKind.Offer, 2026));
+        }
+
+        // Re-insert stale 421 and a genuinely free 418 to verify SyncAsync prunes only occupied rows.
+        await setup.Database.ExecuteSqlRawAsync(
+            "INSERT INTO released_sequence_numbers (document_kind, year, number) VALUES ('offer', 2026, 421), ('offer', 2026, 418) ON CONFLICT DO NOTHING;");
+
+        await using (var ctx = CreateContext(ConnectionString()!))
+        {
+            var store = new DocumentSequenceStore(ctx);
+            await store.SyncAsync();
+
+            var zeroYearCount = await ctx.Offers.CountAsync(o => o.SequenceYear == 0);
+            Assert.Equal(0, zeroYearCount);
+
+            var counter = await ctx.DocumentSequences.SingleAsync(x => x.DocumentKind == DocumentKind.Offer && x.Year == 2026);
+            Assert.True(counter.LastValue >= 425);
+
+            var released = await ctx.Database.SqlQueryRaw<ReleasedRow>(
+                "SELECT document_kind AS \"Kind\", year AS \"Year\", number AS \"Number\" FROM released_sequence_numbers WHERE document_kind = 'offer' AND year = 2026 ORDER BY number")
+                .ToListAsync();
+            Assert.DoesNotContain(released, r => r.Number == 421);
+            Assert.Contains(released, r => r.Number == 418);
+
+            // Consume genuinely free 418, then verify next allocation is 426.
+            Assert.Equal(418, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+            Assert.Equal(426, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
+        }
+    }
+
     private sealed class ReleasedRow
     {
         public string Kind { get; set; } = string.Empty;

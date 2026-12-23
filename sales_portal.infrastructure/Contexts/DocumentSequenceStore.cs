@@ -8,6 +8,14 @@ namespace sales_portal.infrastructure.Contexts;
 
 public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceReleaser
 {
+    private const string OfferEffectiveYearSql =
+        "(CASE WHEN o.sequence_year > 0 THEN o.sequence_year ELSE EXTRACT(YEAR FROM o.issue_date)::int END)";
+
+    private const string OfferEffectiveSerialSql =
+        @"GREATEST(o.serial_number,
+                   COALESCE((substring(btrim(o.reference) from '^(?:[Ll][Oo][Cc]|[Ii][Nn][Tt])/([0-9]{1,9})(?:-[0-9]{4})?/'))::int,
+                            (substring(btrim(o.reference) from '^([0-9]{1,9})/'))::int, 0), 0)";
+
     private readonly AppDbContext _db;
 
     public DocumentSequenceStore(AppDbContext db)
@@ -44,6 +52,59 @@ public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceRe
             }
         }
 
+        if (kind == DocumentKind.Offer)
+        {
+            // Prune stale released numbers that are already occupied in offers.
+            await _db.Database.ExecuteSqlRawAsync(
+                $@"DELETE FROM released_sequence_numbers r
+                   WHERE r.document_kind = @kind AND r.year = @year
+                     AND EXISTS (
+                         SELECT 1 FROM offers o
+                         WHERE {OfferEffectiveYearSql} = r.year
+                           AND {OfferEffectiveSerialSql} = r.number
+                     );",
+                new object[]
+                {
+                    new NpgsqlParameter("kind", kindValue),
+                    new NpgsqlParameter("year", year)
+                },
+                cancellationToken);
+
+            // Materialise with ToListAsync (do not compose over INSERT ... RETURNING).
+            var offerRows = await _db.Database.SqlQueryRaw<int>(
+                $@"WITH freed AS (
+                    DELETE FROM released_sequence_numbers WHERE (document_kind, year, number) = (
+                        SELECT r.document_kind, r.year, r.number FROM released_sequence_numbers r
+                        WHERE r.document_kind = @kind AND r.year = @year
+                          AND NOT EXISTS (
+                              SELECT 1 FROM offers o
+                              WHERE {OfferEffectiveYearSql} = r.year
+                                AND {OfferEffectiveSerialSql} = r.number
+                          )
+                        ORDER BY r.number LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    RETURNING number
+                ), existing_max AS (
+                    SELECT COALESCE(MAX({OfferEffectiveSerialSql}), 0) AS max_val
+                    FROM offers o
+                    WHERE {OfferEffectiveYearSql} = @year
+                ), next AS (
+                    INSERT INTO document_sequences (document_kind, year, last_value)
+                    SELECT @kind, @year, (SELECT max_val FROM existing_max) + 1
+                    WHERE NOT EXISTS (SELECT 1 FROM freed)
+                    ON CONFLICT (document_kind, year) DO UPDATE
+                      SET last_value = GREATEST(document_sequences.last_value, (SELECT max_val FROM existing_max)) + 1
+                    RETURNING last_value
+                )
+                SELECT number AS ""Value"" FROM freed
+                UNION ALL
+                SELECT last_value AS ""Value"" FROM next",
+                new NpgsqlParameter("kind", kindValue),
+                new NpgsqlParameter("year", year))
+                .ToListAsync(cancellationToken);
+
+            return offerRows.Single();
+        }
+
         // Materialise with ToListAsync (do not compose over INSERT ... RETURNING).
         var rows = await _db.Database.SqlQueryRaw<int>(
             @"WITH freed AS (
@@ -71,6 +132,36 @@ public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceRe
     public async Task<int> PeekAsync(DocumentKind kind, int year, CancellationToken cancellationToken = default)
     {
         var kindValue = ToDbValue(kind);
+
+        if (kind == DocumentKind.Offer)
+        {
+            var offerRows = await _db.Database.SqlQueryRaw<int>(
+                $@"SELECT COALESCE((
+                    SELECT MIN(r.number) FROM released_sequence_numbers r
+                    WHERE r.document_kind = @kind AND r.year = @year
+                      AND NOT EXISTS (
+                          SELECT 1 FROM offers o
+                          WHERE {OfferEffectiveYearSql} = r.year
+                            AND {OfferEffectiveSerialSql} = r.number
+                      )
+                ), GREATEST(
+                    COALESCE((
+                        SELECT last_value FROM document_sequences
+                        WHERE document_kind = @kind AND year = @year
+                    ), 0),
+                    COALESCE((
+                        SELECT MAX({OfferEffectiveSerialSql})
+                        FROM offers o
+                        WHERE {OfferEffectiveYearSql} = @year
+                    ), 0)
+                ) + 1) AS ""Value""",
+                new NpgsqlParameter("kind", kindValue),
+                new NpgsqlParameter("year", year))
+                .ToListAsync(cancellationToken);
+
+            return offerRows.Single();
+        }
+
         var rows = await _db.Database.SqlQueryRaw<int>(
             @"SELECT COALESCE((
                 SELECT MIN(number) FROM released_sequence_numbers
@@ -84,6 +175,72 @@ public class DocumentSequenceStore : IDocumentSequenceStore, IDocumentSequenceRe
             .ToListAsync(cancellationToken);
 
         return rows.Single();
+    }
+
+    public async Task SyncAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_db.Database.IsRelational())
+            return;
+
+        var ready = await _db.Database.SqlQueryRaw<int>(
+            @"SELECT CASE WHEN to_regclass('document_sequences') IS NOT NULL
+                           AND to_regclass('released_sequence_numbers') IS NOT NULL
+                           AND EXISTS (
+                               SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = current_schema()
+                                 AND table_name = 'offers'
+                                 AND column_name = 'sequence_year'
+                           )
+                          THEN 1 ELSE 0 END AS ""Value""")
+            .ToListAsync(cancellationToken);
+
+        if (ready.Single() != 1)
+            return;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        // 1. Backfill offers written with sequence_year = 0 (e.g. by older code or rollback/redeploy).
+        await _db.Database.ExecuteSqlRawAsync(
+            @"UPDATE offers
+              SET sequence_year = COALESCE(
+                    CASE
+                      WHEN substring(btrim(reference) from '^(?:[Ll][Oo][Cc]|[Ii][Nn][Tt])/[0-9]{1,9}-([0-9]{4})/') IS NOT NULL
+                           AND (substring(btrim(reference) from '^(?:[Ll][Oo][Cc]|[Ii][Nn][Tt])/[0-9]{1,9}-([0-9]{4})/'))::int BETWEEN 1900 AND 9999
+                      THEN (substring(btrim(reference) from '^(?:[Ll][Oo][Cc]|[Ii][Nn][Tt])/[0-9]{1,9}-([0-9]{4})/'))::int
+                    END,
+                    CASE
+                      WHEN substring(btrim(reference) from '^[0-9]{1,9}/([0-9]{4})(?:/|$)') IS NOT NULL
+                           AND (substring(btrim(reference) from '^[0-9]{1,9}/([0-9]{4})(?:/|$)'))::int BETWEEN 1900 AND 9999
+                      THEN (substring(btrim(reference) from '^[0-9]{1,9}/([0-9]{4})(?:/|$)'))::int
+                    END,
+                    EXTRACT(YEAR FROM issue_date)::int)
+              WHERE sequence_year = 0;",
+            cancellationToken);
+
+        // 2. Advance offer counters without shrinking them or inserting rows when offers is empty.
+        await _db.Database.ExecuteSqlRawAsync(
+            $@"INSERT INTO document_sequences (document_kind, year, last_value)
+               SELECT 'offer',
+                      {OfferEffectiveYearSql},
+                      MAX({OfferEffectiveSerialSql})
+               FROM offers o
+               GROUP BY 2
+               ON CONFLICT (document_kind, year) DO UPDATE
+                 SET last_value = GREATEST(document_sequences.last_value, EXCLUDED.last_value);",
+            cancellationToken);
+
+        // 3. Remove stale released offer numbers that are currently occupied in offers.
+        await _db.Database.ExecuteSqlRawAsync(
+            $@"DELETE FROM released_sequence_numbers r
+               WHERE r.document_kind = 'offer'
+                 AND EXISTS (
+                     SELECT 1 FROM offers o
+                     WHERE {OfferEffectiveYearSql} = r.year
+                       AND {OfferEffectiveSerialSql} = r.number
+                 );",
+            cancellationToken);
+
+        await tx.CommitAsync(cancellationToken);
     }
 
     public async Task<bool> HasCounterAsync(DocumentKind kind, CancellationToken cancellationToken = default)
