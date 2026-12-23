@@ -452,6 +452,56 @@ public class YearlySequenceTests
         Assert.Equal(2, await store.AllocateAsync(DocumentKind.Offer, 2026, null));
     }
 
+    [Fact]
+    public async Task Create_rejects_duplicate_serial_in_same_year_even_when_type_or_initials_differ()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var existing = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0421-2026/YL/AA",
+            issueDate: new DateOnly(2026, 12, 20), serialNumber: 421);
+        existing.SequenceYear = 0; // Also covers rows written before sequence_year was populated.
+        await db.Context.SaveChangesAsync();
+
+        var laggingStore = new InMemoryDocumentSequenceStore();
+        laggingStore.Seed(DocumentKind.Offer, 2026, 420); // Next AllocateAsync returns 421.
+        var service = TestFactory.CreateOfferService(db.Context, sequences: laggingStore);
+
+        var draft = new OfferDraftDto
+        {
+            OfferType = OfferType.Int,
+            IssueDate = new DateOnly(2026, 12, 22),
+            CustomerId = basics.Customer.Id,
+            PaymentTermId = basics.PaymentTerm.Id
+        };
+
+        await Assert.ThrowsAsync<ConflictException>(
+            () => service.CreateAsync(draft, basics.User.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task List_versions_and_customer_offers_fall_back_to_issue_date_year_when_sequence_year_is_zero()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var legacy = TestFactory.AddOffer(
+            db.Context, basics, "Loc/0421-2026/YL/TU",
+            issueDate: new DateOnly(2026, 12, 22), serialNumber: 421);
+        legacy.SequenceYear = 0;
+        await db.Context.SaveChangesAsync();
+
+        var offerService = TestFactory.CreateOfferService(db.Context);
+        var list = await offerService.GetListAsync(new OfferQueryParamsDto(), CancellationToken.None);
+        Assert.Equal(2026, Assert.Single(list.Items).SequenceYear);
+
+        var versions = await offerService.GetVersionsAsync(legacy.Id, CancellationToken.None);
+        Assert.Equal(2026, Assert.Single(versions).SequenceYear);
+
+        var customerService = TestFactory.CreateCustomerService(db.Context);
+        var customerOffers = await customerService.GetOffersAsync(basics.Customer.Id, 1, 20, CancellationToken.None);
+        Assert.Equal(2026, Assert.Single(customerOffers.Items).SequenceYear);
+    }
+
     private static OfferService CreateAuditedOfferService(
         sales_portal.infrastructure.Contexts.AppDbContext context,
         IDocumentSequenceStore store,

@@ -144,7 +144,7 @@ public class OfferService : IOfferService
                 Reference = o.Reference,
                 OfferType = o.OfferType,
                 SerialNumber = o.SerialNumber,
-                SequenceYear = o.SequenceYear,
+                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
                 Version = o.Version,
                 CustomerId = o.CustomerId,
                 CustomerName = o.Customer.Name,
@@ -265,7 +265,7 @@ public class OfferService : IOfferService
                 Reference = o.Reference,
                 OfferType = o.OfferType,
                 SerialNumber = o.SerialNumber,
-                SequenceYear = o.SequenceYear,
+                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
                 Version = o.Version,
                 CustomerId = o.CustomerId,
                 CustomerName = o.Customer.Name,
@@ -819,17 +819,23 @@ public class OfferService : IOfferService
         ThrowIfInvalid(calculation);
     }
 
-    // A reference identifies one offer: its versions may share it or change it, but another offer may not take it.
+    // A reference and its (sequenceYear, serialNumber) each identify one offer chain.
     private async Task EnsureReferenceIsFreeAsync(
         OfferDraftDto draft,
         Guid? excludeOfferId,
         CancellationToken cancellationToken)
     {
         var rootOfferId = draft.RootOfferId;
+        var serialNumber = draft.SerialNumber;
+        var sequenceYear = draft.SequenceYear;
         var taken = await _offers.GetAll().AnyAsync(
-            o => o.Reference == draft.Reference &&
-                 (rootOfferId == null || o.RootOfferId != rootOfferId) &&
-                 (excludeOfferId == null || o.Id != excludeOfferId),
+            o => (rootOfferId == null || o.RootOfferId != rootOfferId) &&
+                 (excludeOfferId == null || o.Id != excludeOfferId) &&
+                 (o.Reference == draft.Reference ||
+                  (serialNumber > 0 &&
+                   sequenceYear > 0 &&
+                   o.SerialNumber == serialNumber &&
+                   (o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year) == sequenceYear)),
             cancellationToken);
 
         if (taken)
