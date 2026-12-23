@@ -216,7 +216,8 @@ public class OfferService : IOfferService
             return null;
         }
 
-        var detail = MapOfferDetails(offer);
+        var (catalog, document) = await BuildLiveOfferViewAsync(offer, cancellationToken);
+        var detail = MapOfferDetails(offer, catalog, document);
         var chain = await _offers.GetAll()
             .AsNoTracking()
             .Where(o => o.RootOfferId == offer.RootOfferId)
@@ -232,13 +233,11 @@ public class OfferService : IOfferService
 
     public async Task<OfferDocumentDto?> GetDocumentAsync(Guid id, CancellationToken cancellationToken)
     {
-        var snapshotJson = await _offers.GetAll()
+        var offer = await FullOfferQuery()
             .AsNoTracking()
-            .Where(o => o.Id == id)
-            .Select(o => o.SnapshotJson)
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
 
-        return ParseDocument(snapshotJson);
+        return offer == null ? null : (await BuildLiveOfferViewAsync(offer, cancellationToken)).Document;
     }
 
     public async Task<List<OfferListItemDto>> GetVersionsAsync(Guid id, CancellationToken cancellationToken)
@@ -889,6 +888,78 @@ public class OfferService : IOfferService
         return catalog;
     }
 
+    private async Task<OfferCatalog> LoadCatalogForReadAsync(
+        Offer offer,
+        CancellationToken cancellationToken)
+    {
+        var catalog = await _catalogService.GetOfferCatalogAsync(
+            offer.CustomerId,
+            offer.CreatedByUserId,
+            cancellationToken);
+
+        catalog.Customer ??= offer.Customer;
+        catalog.CreatedBy ??= offer.CreatedBy;
+        catalog.PaymentTerm = catalog.PaymentTerms.FirstOrDefault(pt => pt.Id == offer.PaymentTermId)
+            ?? offer.PaymentTerm;
+
+        // Read paths never mutate offer.BankAccountIds and never reject deactivated/deleted banks.
+        if (offer.BankAccountIds is null)
+        {
+            catalog.BankAccounts = catalog.BankAccounts
+                .Where(account => account.IsActive)
+                .OrderBy(account => account.SortOrder)
+                .ToList();
+        }
+        else
+        {
+            var selected = offer.BankAccountIds.ToHashSet();
+            catalog.BankAccounts = catalog.BankAccounts
+                .Where(account => account.IsActive && selected.Contains(account.Id))
+                .OrderBy(account => account.SortOrder)
+                .ToList();
+        }
+
+        return catalog;
+    }
+
+    private async Task<(OfferCatalog Catalog, OfferDocumentDto Document)> BuildLiveOfferViewAsync(
+        Offer offer,
+        CancellationToken cancellationToken)
+    {
+        var catalog = await LoadCatalogForReadAsync(offer, cancellationToken);
+        var draft = MapToDraft(offer);
+        var calculation = _calculator.Calculate(draft, catalog);
+        ApplyStoredAmounts(calculation.Document, offer);
+        return (catalog, calculation.Document);
+    }
+
+    // Keep persisted line amounts, due date and totals so reading an offer reflects live master data
+    // without silently repricing historical rows (e.g. legacy lines saved without a UOM).
+    private static void ApplyStoredAmounts(OfferDocumentDto document, Offer offer)
+    {
+        var storedLinesById = offer.Lines.ToDictionary(line => line.Id);
+        foreach (var item in document.Items)
+        {
+            if (storedLinesById.TryGetValue(item.OfferLineId, out var storedLine))
+            {
+                item.Amount = storedLine.Amount;
+            }
+        }
+
+        document.Metadata.DueDate = offer.DueDate;
+        document.Totals.Subtotal = offer.Subtotal;
+        document.Totals.OrderDiscount = offer.OrderDiscount;
+        document.Totals.OrderDiscountPercent = offer.OrderDiscountPercent;
+        document.Totals.NetAfterDiscount = Math.Max(0m, MoneyMath.Round2(offer.Subtotal - offer.OrderDiscount));
+        document.Totals.TaxPercent = offer.TaxPercent;
+        document.Totals.TaxAmount = offer.TaxAmount;
+        document.Totals.OtherTaxEnabled = offer.OtherTaxEnabled;
+        document.Totals.OtherTaxName = offer.OtherTaxEnabled ? offer.OtherTaxName : string.Empty;
+        document.Totals.OtherTaxPercent = offer.OtherTaxPercent;
+        document.Totals.OtherTaxAmount = offer.OtherTaxAmount;
+        document.Totals.Total = offer.Total;
+    }
+
     private IQueryable<Offer> FullOfferQuery()
     {
         return _offers.GetAll()
@@ -903,8 +974,15 @@ public class OfferService : IOfferService
             .AsSplitQuery();
     }
 
-    private static OfferDetailDto MapOfferDetails(Offer offer)
+    private static OfferDetailDto MapOfferDetails(
+        Offer offer,
+        OfferCatalog catalog,
+        OfferDocumentDto document)
     {
+        var customer = catalog.Customer ?? offer.Customer;
+        var materialsById = catalog.Materials.ToDictionary(m => m.Id);
+        var packageTypesById = catalog.PackageTypes.ToDictionary(pt => pt.Id);
+
         return new OfferDetailDto
         {
             Id = offer.Id,
@@ -916,24 +994,27 @@ public class OfferService : IOfferService
             ParentOfferId = offer.ParentOfferId,
             RootOfferId = offer.RootOfferId,
             CustomerId = offer.CustomerId,
-            Customer = offer.Customer == null
+            Customer = customer == null
                 ? null
                 : new CustomerLookupItemDto
                 {
-                    Id = offer.Customer.Id,
-                    CustomerCode = offer.Customer.CustomerCode,
-                    Name = offer.Customer.Name,
-                    NameAr = offer.Customer.NameAr,
-                    ContactPerson = offer.Customer.ContactPerson,
-                    City = offer.Customer.City,
-                    CityAr = offer.Customer.CityAr,
-                    TaxId = offer.Customer.TaxId,
-                    DefaultCurrency = offer.Customer.DefaultCurrency,
-                    Email = offer.Customer.Email,
-                    Phone = offer.Customer.Phone
+                    Id = customer.Id,
+                    CustomerCode = customer.CustomerCode,
+                    Name = customer.Name,
+                    NameAr = customer.NameAr,
+                    ContactPerson = customer.ContactPerson,
+                    ContactPersonAr = customer.ContactPersonAr,
+                    City = customer.City,
+                    CityAr = customer.CityAr,
+                    Address = customer.Address,
+                    AddressAr = customer.AddressAr,
+                    TaxId = customer.TaxId,
+                    DefaultCurrency = customer.DefaultCurrency,
+                    Email = customer.Email,
+                    Phone = customer.Phone
                 },
             CreatedByUserId = offer.CreatedByUserId,
-            CreatedByName = offer.CreatedBy?.FullName,
+            CreatedByName = (catalog.CreatedBy ?? offer.CreatedBy)?.FullName,
             UpdatedByUserId = offer.UpdatedByUserId,
             UpdatedByName = offer.UpdatedBy?.FullName,
             Attention = offer.Attention,
@@ -943,7 +1024,7 @@ public class OfferService : IOfferService
             IssueDate = offer.IssueDate,
             DueDate = offer.DueDate,
             PaymentTermId = offer.PaymentTermId,
-            PaymentTermLabel = offer.PaymentTerm?.Label,
+            PaymentTermLabel = catalog.PaymentTerm?.Label ?? offer.PaymentTerm?.Label,
             Currency = offer.Currency,
             DocumentLanguage = offer.DocumentLanguage,
             Notes = offer.Notes,
@@ -968,13 +1049,13 @@ public class OfferService : IOfferService
             UpdatedAt = offer.UpdatedAt,
             Lines = offer.Lines
                 .OrderBy(line => line.SortOrder)
-                .Select(MapLine)
+                .Select(line => MapLine(line, materialsById, packageTypesById))
                 .ToList(),
             DeliveryBatches = offer.DeliveryBatches
                 .OrderBy(batch => batch.BatchNumber)
                 .Select(MapBatch)
                 .ToList(),
-            Document = ParseDocument(offer.SnapshotJson)
+            Document = document
         };
     }
 
@@ -1022,14 +1103,19 @@ public class OfferService : IOfferService
             Status = offer.Status,
             BankAccountIds = offer.BankAccountIds,
             OrderDiscount = offer.OrderDiscount,
-            OrderDiscountPercent = 0m,
+            // Pass the stored percent when it reproduces the exact discount; otherwise pass 0 so
+            // flat-amount discounts (e.g. 1000 of 3000 = 33.33%) don't drift during recalculation.
+            OrderDiscountPercent = offer.OrderDiscount > 0m &&
+                MoneyMath.Round2(offer.Subtotal * (offer.OrderDiscountPercent / 100m)) != offer.OrderDiscount
+                ? 0m
+                : offer.OrderDiscountPercent,
             TaxPercent = offer.TaxPercent,
             OtherTaxEnabled = offer.OtherTaxEnabled,
             OtherTaxName = offer.OtherTaxName,
             OtherTaxPercent = offer.OtherTaxPercent,
             Lines = offer.Lines
                 .OrderBy(line => line.SortOrder)
-                .Select(MapLine)
+                .Select(line => MapLine(line))
                 .ToList(),
             DeliveryBatches = offer.DeliveryBatches
                 .OrderBy(batch => batch.BatchNumber)
@@ -1038,32 +1124,50 @@ public class OfferService : IOfferService
         };
     }
 
-    private static OfferDraftLineDto MapLine(OfferLine line)
+    private static OfferDraftLineDto MapLine(
+        OfferLine line,
+        IReadOnlyDictionary<Guid, Material>? materialsById = null,
+        IReadOnlyDictionary<Guid, PackageType>? packageTypesById = null)
     {
         var uom = OfferUnitOfMeasure.Normalize(line.Uom);
+        Material? material = null;
+        materialsById?.TryGetValue(line.MaterialId, out material);
+
         return new OfferDraftLineDto
         {
             Id = line.Id,
             SortOrder = line.SortOrder,
             MaterialId = line.MaterialId,
+            MaterialCode = material?.ItemCode,
+            MaterialName = material?.Name,
+            Category = material?.Category,
             RatePerKg = line.RatePerKg,
             Uom = uom,
             Quantity = OfferUnitOfMeasure.BilledQuantity(
                 line.QuantityKg,
                 line.Packaging.Sum(packaging => packaging.Packages),
                 uom),
+            QuantityKg = line.QuantityKg,
+            Amount = line.Amount,
             DiscountPercent = line.DiscountPercent,
             ShowSpecifications = line.ShowSpecifications,
             CustomSpecifications = line.CustomSpecifications,
             Packaging = line.Packaging
                 .OrderBy(packaging => packaging.SortOrder)
-                .Select(packaging => new OfferDraftPackagingDto
+                .Select(packaging =>
                 {
-                    Id = packaging.Id,
-                    SortOrder = packaging.SortOrder,
-                    PackageTypeId = packaging.PackageTypeId,
-                    WeightPerPackageKg = packaging.WeightPerPackageKg,
-                    Packages = packaging.Packages
+                    PackageType? packageType = null;
+                    packageTypesById?.TryGetValue(packaging.PackageTypeId, out packageType);
+                    return new OfferDraftPackagingDto
+                    {
+                        Id = packaging.Id,
+                        SortOrder = packaging.SortOrder,
+                        PackageTypeId = packaging.PackageTypeId,
+                        PackageTypeName = packageType?.Name,
+                        PackageTypeNameAr = packageType?.NameAr,
+                        WeightPerPackageKg = packaging.WeightPerPackageKg,
+                        Packages = packaging.Packages
+                    };
                 })
                 .ToList()
         };
@@ -1077,7 +1181,7 @@ public class OfferService : IOfferService
             BatchNumber = batch.BatchNumber,
             DeliveryDate = batch.DeliveryDate,
             Allocations = batch.Allocations
-                .OrderBy(allocation => allocation.PackageTypeName)
+                .OrderBy(allocation => allocation.Id)
                 .Select(allocation => new OfferDraftDeliveryAllocationDto
                 {
                     Id = allocation.Id,
