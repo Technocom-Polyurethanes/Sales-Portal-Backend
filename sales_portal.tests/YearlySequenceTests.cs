@@ -1,3 +1,4 @@
+using System.Globalization;
 using sales_portal.core.Audit;
 using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
@@ -7,6 +8,7 @@ using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
 using sales_portal.domain.Models;
 using sales_portal.infrastructure;
+using sales_portal.infrastructure.Contexts;
 using SalesPortal.Tests.TestSupport;
 using Xunit;
 
@@ -500,6 +502,19 @@ public class YearlySequenceTests
         var customerService = TestFactory.CreateCustomerService(db.Context);
         var customerOffers = await customerService.GetOffersAsync(basics.Customer.Id, 1, 20, CancellationToken.None);
         Assert.Equal(2026, Assert.Single(customerOffers.Items).SequenceYear);
+    }
+
+    [Fact]
+    public void DocumentSequenceStore_raw_sql_contains_no_format_placeholders()
+    {
+        Assert.NotEmpty(DocumentSequenceStore.AllRawSqlTemplates);
+        foreach (var sql in DocumentSequenceStore.AllRawSqlTemplates)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(sql));
+            Assert.DoesNotContain('{', sql);
+            Assert.DoesNotContain('}', sql);
+            Assert.Equal(sql, string.Format(CultureInfo.InvariantCulture, sql));
+        }
     }
 
     private static OfferService CreateAuditedOfferService(

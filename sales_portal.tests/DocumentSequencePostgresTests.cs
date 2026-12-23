@@ -79,16 +79,8 @@ public class DocumentSequencePostgresTests
         setup.Offers.AddRange(o2, o5);
         await setup.SaveChangesAsync();
 
-        // The migration seed ran before these rows existed; apply the same upsert so the counter reflects legacy rows.
-        await setup.Database.ExecuteSqlRawAsync(@"
-INSERT INTO document_sequences (document_kind, year, last_value)
-SELECT 'offer', 2026,
-       MAX(GREATEST(serial_number,
-           COALESCE((substring(reference from '^(?:[Ll]oc|[Ii]nt)/([0-9]{1,9})(?:-[0-9]{4})?/'))::int,
-                    (substring(reference from '^([0-9]{1,9})/'))::int, 0)))
-FROM offers WHERE EXTRACT(YEAR FROM issue_date)::int = 2026
-ON CONFLICT (document_kind, year) DO UPDATE
-  SET last_value = GREATEST(document_sequences.last_value, EXCLUDED.last_value);");
+        // The migration seed ran before these rows existed; sync so the counter reflects legacy rows.
+        await new DocumentSequenceStore(setup).SyncAsync();
 
         // 30 parallel allocations per kind
         var offerTasks = Enumerable.Range(0, 30).Select(async _ =>
