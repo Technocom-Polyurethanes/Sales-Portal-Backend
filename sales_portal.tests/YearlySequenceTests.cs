@@ -370,6 +370,28 @@ public class YearlySequenceTests
         Assert.Equal(2026, child.SequenceYear);
         Assert.Equal("Loc/3089-2026/YL/AA", child.Reference);
         Assert.Equal(creatorA.Id, child.CreatedByUserId);
+
+        var legacySlash = TestFactory.AddOffer(
+            db.Context, basics, "0001/2026",
+            issueDate: new DateOnly(2027, 1, 5), serialNumber: 0);
+        legacySlash.CreatedByUserId = creatorA.Id;
+        legacySlash.UpdatedByUserId = creatorA.Id;
+        legacySlash.SequenceYear = 0;
+        await db.Context.SaveChangesAsync();
+
+        var slashChild = await offerService.CreateAsync(new OfferDraftDto
+        {
+            OfferType = OfferType.Loc,
+            IssueDate = new DateOnly(2027, 1, 6),
+            CustomerId = basics.Customer.Id,
+            PaymentTermId = basics.PaymentTerm.Id,
+            ParentOfferId = legacySlash.Id
+        }, basics.User.Id, CancellationToken.None);
+
+        Assert.Equal(1, slashChild.SerialNumber);
+        Assert.Equal(2026, slashChild.SequenceYear);
+        Assert.Equal("Loc/0001-2026/YL/AA", slashChild.Reference);
+        Assert.Equal(creatorA.Id, slashChild.CreatedByUserId);
     }
 
     [Fact]

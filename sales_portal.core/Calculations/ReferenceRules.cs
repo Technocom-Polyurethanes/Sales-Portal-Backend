@@ -51,13 +51,22 @@ public static class ReferenceRules
         if (!TryParseDocument(reference, out var parsedType, out sequence, out initials, out year))
             return false;
 
-        if (parsedType.StartsWith("PO-", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (string.Equals(parsedType, nameof(OfferType.Loc), StringComparison.OrdinalIgnoreCase))
+        {
+            type = OfferType.Loc;
+            return true;
+        }
 
-        type = string.Equals(parsedType, nameof(OfferType.Int), StringComparison.OrdinalIgnoreCase)
-            ? OfferType.Int
-            : OfferType.Loc;
-        return true;
+        if (string.Equals(parsedType, nameof(OfferType.Int), StringComparison.OrdinalIgnoreCase))
+        {
+            type = OfferType.Int;
+            return true;
+        }
+
+        sequence = 0;
+        initials = string.Empty;
+        year = 0;
+        return false;
     }
 
     /// <summary>Parses any supported reference (Loc/Int/PO-Loc/PO-Int) and legacy 0000/YYYY for sequence.</summary>

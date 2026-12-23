@@ -396,7 +396,11 @@ public class OfferService : IOfferService
                     sequence = parent.SerialNumber > 0
                         ? parent.SerialNumber
                         : (ReferenceRules.TryGetSequence(parent.Reference, out var legacySequence) ? legacySequence : 0);
-                    sequenceYear = parent.SequenceYear > 0 ? parent.SequenceYear : parent.IssueDate.Year;
+                    sequenceYear = parent.SequenceYear > 0
+                        ? parent.SequenceYear
+                        : (ReferenceRules.TryParseDocument(parent.Reference, out _, out _, out _, out var docYear) && docYear > 0
+                            ? docYear
+                            : parent.IssueDate.Year);
                 }
 
                 draft.RootOfferId = parent.RootOfferId;
