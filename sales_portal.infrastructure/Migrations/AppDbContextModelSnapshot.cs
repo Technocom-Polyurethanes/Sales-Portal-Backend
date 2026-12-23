@@ -926,6 +926,27 @@ namespace sales_portal.infrastructure.Migrations
                     b.ToTable("customers", (string)null);
                 });
 
+            modelBuilder.Entity("sales_portal.domain.Models.DocumentSequence", b =>
+                {
+                    b.Property<string>("DocumentKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("document_kind");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("LastValue")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_value");
+
+                    b.HasKey("DocumentKind", "Year")
+                        .HasName("pk_document_sequences");
+
+                    b.ToTable("document_sequences", (string)null);
+                });
+
             modelBuilder.Entity("sales_portal.domain.Models.ImportBatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1281,6 +1302,12 @@ namespace sales_portal.infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("root_offer_id");
 
+                    b.Property<int>("SequenceYear")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sequence_year");
+
                     b.Property<int>("SerialNumber")
                         .HasColumnType("integer")
                         .HasColumnName("serial_number");
@@ -1380,6 +1407,9 @@ namespace sales_portal.infrastructure.Migrations
                     b.HasIndex("RootOfferId", "Version")
                         .IsUnique()
                         .HasDatabaseName("ix_offers_root_offer_id_version");
+
+                    b.HasIndex("SequenceYear", "SerialNumber")
+                        .HasDatabaseName("ix_offers_sequence_year_serial_number");
 
                     b.ToTable("offers", (string)null);
                 });

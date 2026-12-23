@@ -43,6 +43,8 @@ public class ReferenceRulesTests
         Assert.Equal(42, legacySequence);
         Assert.Equal(0, legacyYear);
         Assert.False(ReferenceRules.TryParse("3089/OCT./YL/AA", out _, out _, out _));
+        Assert.False(ReferenceRules.TryParse("0001/2026", out _, out _, out _));
+        Assert.False(ReferenceRules.TryParse("PO-Loc/0001-2026/YL/AA", out _, out _, out _));
         Assert.False(ReferenceRules.TryParse(null, out _, out _, out _));
     }
 
@@ -58,6 +60,9 @@ public class ReferenceRulesTests
         Assert.Equal(
             "Int/0042-2028/YL/JD",
             ReferenceRules.WithTypeAndYear("Loc/42/YL/JD", OfferType.Int, 2028));
+        Assert.Equal(
+            "0001/2026",
+            ReferenceRules.WithTypeAndYear("0001/2026", OfferType.Int, 2027));
     }
 
     [Fact]
@@ -69,6 +74,9 @@ public class ReferenceRulesTests
         Assert.Equal(
             "Reference must start with 'Int' to match the offer type.",
             ReferenceRules.Validate("Loc/42/YL/JD", OfferType.Int));
+        Assert.Equal(
+            $"Reference must follow the format {ReferenceRules.ExpectedFormat}.",
+            ReferenceRules.Validate("PO-Loc/0001-2026/YL/AA", OfferType.Loc));
     }
 
     [Theory]
@@ -79,6 +87,7 @@ public class ReferenceRulesTests
     [InlineData("Loc//YL/JD")]
     [InlineData("Loc/42/YL/JD BB")]
     [InlineData("X/42/YL/JD")]
+    [InlineData("0001/2026")]
     public void Invalid_references_are_rejected(string reference)
     {
         Assert.False(ReferenceRules.IsValid(reference));
@@ -129,6 +138,14 @@ public class ReferenceRulesTests
         Assert.Contains(
             $"Reference must follow the format {ReferenceRules.ExpectedFormat}.",
             calculation.ValidationErrors);
+
+        var legacyCalculation = CreateCalculator().Calculate(
+            CreateDraft("0001/2026"),
+            CreateCatalog());
+
+        Assert.Contains(
+            $"Reference must follow the format {ReferenceRules.ExpectedFormat}.",
+            legacyCalculation.ValidationErrors);
     }
 
     [Fact]

@@ -8,6 +8,8 @@ public class OfferDraftDto
     public string Reference { get; set; } = string.Empty;
     public OfferType? OfferType { get; set; }
     public int SerialNumber { get; set; }
+    /// <summary>Calendar year the serial belongs to; set by the server and unchanged between versions.</summary>
+    public int SequenceYear { get; set; }
     public int Version { get; set; } = 1;
     public Guid? ParentOfferId { get; set; }
     /// <summary>Id shared by every version of the offer, set by the server.</summary>

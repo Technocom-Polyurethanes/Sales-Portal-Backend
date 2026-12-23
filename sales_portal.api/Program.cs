@@ -27,7 +27,8 @@ using sales_portal.core.Services;
 using sales_portal.domain.Interfaces;
 using sales_portal.infrastructure;
 using sales_portal.infrastructure.Chat;
-using sales_portal.infrastructure.Contexts;using sales_portal.infrastructure.Jobs;
+using sales_portal.infrastructure.Contexts;
+using sales_portal.infrastructure.Jobs;
 
 Env.TraversePath().Load();
 
@@ -86,6 +87,7 @@ builder.Services
     });
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
+builder.Services.AddScoped<IDocumentSequenceStore, DocumentSequenceStore>();
 
 // Reference data (customers, materials, catalog) is read on every offer and rarely written.
 builder.Services.AddMemoryCache();
@@ -324,6 +326,12 @@ using (var scope = app.Services.CreateScope())
     if (builder.Configuration.GetValue<bool>("Database:AutoMigrate"))
     {
         await dbContext.Database.MigrateAsync();
+    }
+
+    if (dbContext.Database.IsRelational())
+    {
+        var sequenceStore = scope.ServiceProvider.GetRequiredService<IDocumentSequenceStore>();
+        await sequenceStore.SyncAsync();
     }
 
     // The demo admin account is a development convenience only.

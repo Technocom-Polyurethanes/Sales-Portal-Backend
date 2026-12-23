@@ -198,6 +198,7 @@ public class CustomerService : ICustomerService
                 Reference = o.Reference,
                 OfferType = o.OfferType,
                 SerialNumber = o.SerialNumber,
+                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
                 Version = o.Version,
                 CustomerId = o.CustomerId,
                 CustomerName = o.Customer.Name,

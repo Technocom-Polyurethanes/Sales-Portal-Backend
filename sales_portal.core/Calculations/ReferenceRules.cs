@@ -4,15 +4,14 @@ using sales_portal.domain.Enums;
 namespace sales_portal.core.Calculations;
 
 /// <summary>
-/// Format rules for offer references such as <c>Loc/0042-2026/YL/JD</c>.
-/// The first segment is the offer type, the second the zero-padded sequence and the year of
-/// the issue date, <c>YL</c> is the static company identifier and the last segment is the
-/// creator's initials. References without a year remain valid for backwards compatibility.
+/// Format rules for document references. Offers: <c>Loc/0042-2026/YL/JD</c>.
+/// Purchase orders: <c>PO-Loc/0001-2026/YL/JD</c>. Legacy <c>0000/YYYY</c>
+/// references are still read for their sequence only.
 /// </summary>
 public static class ReferenceRules
 {
     public const string Pattern =
-        @"^(?<type>Loc|Int)/(?<sequence>\d+)(?:-(?<year>\d{4}))?/YL/(?<initials>[A-Za-z0-9]+)$";
+        @"^(?<type>PO-Loc|PO-Int|Loc|Int)/(?<sequence>\d+)(?:-(?<year>\d{4}))?/YL/(?<initials>[A-Za-z0-9]+)$";
 
     public const string ExpectedFormat = "Loc/0000-2026/YL/JD";
 
@@ -20,9 +19,13 @@ public static class ReferenceRules
         Pattern,
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    /// <summary>Builds a reference from its parts. The year comes from the offer's issue date.</summary>
+    /// <summary>Builds a reference from its parts. The year comes from the document's sequence year.</summary>
     public static string Build(OfferType type, int sequence, string initials, int year)
         => $"{type}/{sequence:0000}-{year:0000}/YL/{initials.Trim().ToUpperInvariant()}";
+
+    /// <summary>Builds a PO reference from its parts. The year comes from the document's sequence year.</summary>
+    public static string BuildPurchaseOrder(string poType, int sequence, string initials, int year)
+        => $"{poType}/{sequence:0000}-{year:0000}/YL/{initials.Trim().ToUpperInvariant()}";
 
     /// <summary>True when the reference follows the type/serial-year/YL/initials format.</summary>
     public static bool IsValid(string? reference)
@@ -45,26 +48,66 @@ public static class ReferenceRules
         initials = string.Empty;
         year = 0;
 
+        if (!TryParseDocument(reference, out var parsedType, out sequence, out initials, out year))
+            return false;
+
+        if (string.Equals(parsedType, nameof(OfferType.Loc), StringComparison.OrdinalIgnoreCase))
+        {
+            type = OfferType.Loc;
+            return true;
+        }
+
+        if (string.Equals(parsedType, nameof(OfferType.Int), StringComparison.OrdinalIgnoreCase))
+        {
+            type = OfferType.Int;
+            return true;
+        }
+
+        sequence = 0;
+        initials = string.Empty;
+        year = 0;
+        return false;
+    }
+
+    /// <summary>Parses any supported reference (Loc/Int/PO-Loc/PO-Int) and legacy 0000/YYYY for sequence.</summary>
+    public static bool TryParseDocument(
+        string? reference,
+        out string type,
+        out int sequence,
+        out string initials,
+        out int year)
+    {
+        type = string.Empty;
+        sequence = 0;
+        initials = string.Empty;
+        year = 0;
+
         if (string.IsNullOrWhiteSpace(reference))
-        {
             return false;
+
+        var trimmed = reference.Trim();
+        var match = ReferenceRegex.Match(trimmed);
+        if (match.Success && int.TryParse(match.Groups["sequence"].Value, out sequence))
+        {
+            type = NormalizeType(match.Groups["type"].Value);
+            initials = match.Groups["initials"].Value.ToUpperInvariant();
+            if (match.Groups["year"].Success)
+                int.TryParse(match.Groups["year"].Value, out year);
+            return true;
         }
 
-        var match = ReferenceRegex.Match(reference.Trim());
-        if (!match.Success || !int.TryParse(match.Groups["sequence"].Value, out sequence))
+        // Legacy 0000/YYYY (or 0000/YYYY/...): read sequence (and year) only.
+        var segments = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length >= 2
+            && int.TryParse(segments[0], out sequence)
+            && int.TryParse(segments[1], out year)
+            && year is >= 1900 and <= 9999)
         {
-            return false;
+            type = "Legacy";
+            return true;
         }
 
-        type = string.Equals(match.Groups["type"].Value, nameof(OfferType.Int), StringComparison.OrdinalIgnoreCase)
-            ? OfferType.Int
-            : OfferType.Loc;
-        initials = match.Groups["initials"].Value.ToUpperInvariant();
-        if (match.Groups["year"].Success)
-        {
-            int.TryParse(match.Groups["year"].Value, out year);
-        }
-        return true;
+        return false;
     }
 
     /// <summary>
@@ -78,26 +121,18 @@ public static class ReferenceRules
 
     /// <summary>
     /// Reads the sequence from a new-format reference. Legacy references such as
-    /// <c>3089/OCT./YL/AA</c> fall back to their first numeric segment so the next
-    /// sequence stays above already recorded offers.
+    /// <c>3089/OCT./YL/AA</c> or <c>0001/2026</c> fall back to their first numeric segment.
     /// </summary>
     public static bool TryGetSequence(string? reference, out int sequence)
     {
         sequence = 0;
+        if (TryParseDocument(reference, out _, out sequence, out _, out _))
+            return true;
 
         if (string.IsNullOrWhiteSpace(reference))
-        {
             return false;
-        }
 
-        var trimmed = reference.Trim();
-        var match = ReferenceRegex.Match(trimmed);
-        if (match.Success)
-        {
-            return int.TryParse(match.Groups["sequence"].Value, out sequence);
-        }
-
-        var firstSegment = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        var firstSegment = reference.Trim().Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         return int.TryParse(firstSegment, out sequence);
     }
 
@@ -140,17 +175,21 @@ public static class ReferenceRules
             return null;
         }
 
-        var match = ReferenceRegex.Match(reference.Trim());
-        if (!match.Success)
+        if (!TryParse(reference, out var parsedType, out _, out _, out _))
         {
             return $"Reference must follow the format {ExpectedFormat}.";
         }
 
-        return string.Equals(
-            match.Groups["type"].Value,
-            offerType.Value.ToString(),
-            StringComparison.OrdinalIgnoreCase)
+        return parsedType == offerType.Value
             ? null
             : $"Reference must start with '{offerType.Value}' to match the offer type.";
+    }
+
+    private static string NormalizeType(string raw)
+    {
+        if (string.Equals(raw, "PO-Loc", StringComparison.OrdinalIgnoreCase)) return "PO-Loc";
+        if (string.Equals(raw, "PO-Int", StringComparison.OrdinalIgnoreCase)) return "PO-Int";
+        if (string.Equals(raw, "Int", StringComparison.OrdinalIgnoreCase)) return "Int";
+        return "Loc";
     }
 }
