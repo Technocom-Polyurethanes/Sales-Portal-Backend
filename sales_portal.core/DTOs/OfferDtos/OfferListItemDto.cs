@@ -18,6 +18,20 @@ public class OfferListItemDto
     public DateOnly DueDate { get; set; }
     public string Currency { get; set; } = "EGP";
     public OfferStatus Status { get; set; }
+    public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.NotSubmitted;
+    public int ContentRevision { get; set; } = 1;
+    public string? ReviewedByName { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? ReviewNotes { get; set; }
+    public string? SubmittedByName { get; set; }
+    public DateTimeOffset? SubmittedForReviewAt { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+    public string? ReleasedByName { get; set; }
+    public string? ReleaseReason { get; set; }
+    public bool IsReleased { get; set; }
+    public bool IssuedWithoutApproval { get; set; }
+    public bool CanPrint { get; set; }
+    public bool CanReview { get; set; }
     public decimal Total { get; set; }
     public string? CreatedByName { get; set; }
     /// <summary>When this version was created. Never changes once the version exists.</summary>

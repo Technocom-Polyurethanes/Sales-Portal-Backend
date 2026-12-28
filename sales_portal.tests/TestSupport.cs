@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using sales_portal.core.Caching;
+using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.core.Services;
 using sales_portal.domain.Enums;
@@ -64,7 +65,27 @@ internal static class TestFactory
             actor: actor,
             publisher: publisher,
             sequences: sequences ?? CreateSequenceStore(context),
-            users: new Repository<User>(context));
+            users: new Repository<User>(context),
+            reviews: new Repository<DocumentReview>(context));
+    }
+
+    public static ReviewService CreateReviewService(
+        AppDbContext context,
+        ICurrentActor? actor = null,
+        INotificationPublisher? publisher = null,
+        IChangeBroadcaster? changes = null,
+        sales_portal.core.Audit.IAuditContext? audit = null)
+    {
+        var offers = CreateOfferService(context, actor, publisher);
+        return new ReviewService(
+            new Repository<Offer>(context),
+            new Repository<DocumentReview>(context),
+            new Repository<User>(context),
+            offers,
+            changes: changes,
+            actor: actor,
+            publisher: publisher,
+            audit: audit);
     }
 
     public static global::SalesPortal.Tests.TestSupport.InMemoryDocumentSequenceStore CreateSequenceStore(AppDbContext context)
@@ -91,7 +112,7 @@ internal static class TestFactory
         AppDbContext context,
         ICurrentActor? actor = null,
         INotificationPublisher? publisher = null)
-        => new(new Repository<Customer>(context), new Repository<Offer>(context), actor: actor, publisher: publisher);
+        => new(new Repository<Customer>(context), new Repository<Offer>(context), actor: actor, publisher: publisher, users: new Repository<User>(context));
 
     public static MaterialService CreateMaterialService(
         AppDbContext context,
@@ -116,7 +137,8 @@ internal static class TestFactory
             new Repository<Offer>(context),
             actor: actor,
             publisher: publisher,
-            notifications: notifications);
+            notifications: notifications,
+            reviews: new Repository<DocumentReview>(context));
 
     public static ImportService CreateImportService(
         AppDbContext context,

@@ -7,6 +7,7 @@ using sales_portal.core.Calculations;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
+using sales_portal.core.Live;
 using sales_portal.core.Notifications;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
@@ -31,6 +32,8 @@ public class OfferService : IOfferService
     private readonly IDocumentSequenceStore? _sequences;
     private readonly IRepository<User>? _users;
     private readonly IAuditContext? _audit;
+    private readonly IRepository<DocumentReview>? _reviews;
+    private readonly IChangeBroadcaster _changes;
 
     public OfferService(
         IRepository<Offer> offers,
@@ -45,7 +48,9 @@ public class OfferService : IOfferService
         INotificationPublisher? publisher = null,
         IDocumentSequenceStore? sequences = null,
         IRepository<User>? users = null,
-        IAuditContext? audit = null)
+        IAuditContext? audit = null,
+        IRepository<DocumentReview>? reviews = null,
+        IChangeBroadcaster? changes = null)
     {
         _cache = cache ?? NoReferenceDataCache.Instance;
         _actor = actor;
@@ -53,6 +58,8 @@ public class OfferService : IOfferService
         _sequences = sequences;
         _users = users;
         _audit = audit;
+        _reviews = reviews;
+        _changes = changes ?? NoChangeBroadcaster.Instance;
         _offers = offers;
         _offerLines = offerLines;
         _offerLinePackagings = offerLinePackagings;
@@ -75,7 +82,8 @@ public class OfferService : IOfferService
 
     public async Task<PaginatedResultDto<OfferListItemDto>> GetListAsync(
         OfferQueryParamsDto query,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? currentUserId = null)
     {
         var page = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 200);
@@ -103,6 +111,11 @@ public class OfferService : IOfferService
         if (query.Status.HasValue)
         {
             offers = offers.Where(o => o.Status == query.Status.Value);
+        }
+
+        if (query.ReviewStatus.HasValue)
+        {
+            offers = offers.Where(o => o.ReviewStatus == query.ReviewStatus.Value);
         }
 
         var sortBy = (query.SortBy ?? string.Empty).Trim().ToLowerInvariant();
@@ -134,37 +147,55 @@ public class OfferService : IOfferService
         };
 
         var totalCount = await offers.CountAsync(cancellationToken);
-        var items = await ordered
+        var rows = await ordered
             .ThenBy(o => o.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(o => new OfferListItemDto
+            .Select(o => new
             {
-                Id = o.Id,
-                Reference = o.Reference,
-                OfferType = o.OfferType,
-                SerialNumber = o.SerialNumber,
-                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
-                Version = o.Version,
-                CustomerId = o.CustomerId,
-                CustomerName = o.Customer.Name,
-                CustomerNameAr = o.Customer.NameAr,
-                IssueDate = o.IssueDate,
-                DueDate = o.DueDate,
-                Currency = o.Currency,
-                Status = o.Status,
-                Total = o.Total,
-                CreatedByName = o.CreatedBy.FullName,
-                CreatedAt = o.CreatedAt,
-                UpdatedAt = o.UpdatedAt,
-                LastModifiedByName = o.UpdatedBy != null
-                    ? o.UpdatedBy.FullName
-                    : o.CreatedBy.FullName,
-                LastModifiedAt = o.UpdatedAt,
-                ParentOfferId = o.ParentOfferId,
-                RootOfferId = o.RootOfferId
+                o.CreatedByUserId,
+                o.SubmittedByUserId,
+                Item = new OfferListItemDto
+                {
+                    Id = o.Id,
+                    Reference = o.Reference,
+                    OfferType = o.OfferType,
+                    SerialNumber = o.SerialNumber,
+                    SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
+                    Version = o.Version,
+                    CustomerId = o.CustomerId,
+                    CustomerName = o.Customer.Name,
+                    CustomerNameAr = o.Customer.NameAr,
+                    IssueDate = o.IssueDate,
+                    DueDate = o.DueDate,
+                    Currency = o.Currency,
+                    Status = o.Status,
+                    ReviewStatus = o.ReviewStatus,
+                    ContentRevision = o.ContentRevision,
+                    ReviewedByName = o.ReviewedBy != null ? o.ReviewedBy.FullName : o.ReviewedByName,
+                    ReviewedAt = o.ReviewedAt,
+                    ReviewNotes = o.ReviewNotes,
+                    SubmittedByName = o.SubmittedBy != null ? o.SubmittedBy.FullName : o.SubmittedByName,
+                    SubmittedForReviewAt = o.SubmittedForReviewAt,
+                    ReleasedAt = o.ReleasedAt,
+                    ReleasedByName = o.ReleasedBy != null ? o.ReleasedBy.FullName : null,
+                    ReleaseReason = o.ReleaseReason,
+                    Total = o.Total,
+                    CreatedByName = o.CreatedBy.FullName,
+                    CreatedAt = o.CreatedAt,
+                    UpdatedAt = o.UpdatedAt,
+                    LastModifiedByName = o.UpdatedBy != null
+                        ? o.UpdatedBy.FullName
+                        : o.CreatedBy.FullName,
+                    LastModifiedAt = o.UpdatedAt,
+                    ParentOfferId = o.ParentOfferId,
+                    RootOfferId = o.RootOfferId
+                }
             })
             .ToListAsync(cancellationToken);
+
+        var (callerId, callerRole) = await ResolveCallerAsync(currentUserId, cancellationToken);
+        var items = rows.Select(r => r.Item).ToList();
 
         // One grouped query for the whole page instead of a correlated count per row.
         var rootIds = items.Select(item => item.RootOfferId).Distinct().ToList();
@@ -178,21 +209,33 @@ public class OfferService : IOfferService
                 {
                     RootOfferId = g.Key,
                     Count = g.Count(),
-                    FirstCreatedAt = g.Min(o => o.CreatedAt)
+                    FirstCreatedAt = g.Min(o => o.CreatedAt),
+                    MaxVersion = g.Max(o => o.Version)
                 })
                 .ToDictionaryAsync(x => x.RootOfferId, cancellationToken);
 
-            foreach (var item in items)
+            foreach (var row in rows)
             {
+                var item = row.Item;
+                var isLatest = true;
                 if (chains.TryGetValue(item.RootOfferId, out var chain))
                 {
                     item.VersionsCount = chain.Count;
                     item.RootCreatedAt = chain.FirstCreatedAt;
+                    isLatest = item.Version >= chain.MaxVersion;
                 }
                 else
                 {
                     item.RootCreatedAt = item.CreatedAt;
                 }
+
+                OfferReviewMapping.ApplyToListItem(
+                    item,
+                    row.CreatedByUserId,
+                    row.SubmittedByUserId,
+                    isLatest,
+                    callerId,
+                    callerRole);
             }
         }
 
@@ -205,7 +248,10 @@ public class OfferService : IOfferService
         };
     }
 
-    public async Task<OfferDetailDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<OfferDetailDto?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken,
+        Guid? currentUserId = null)
     {
         var offer = await FullOfferQuery()
             .AsNoTracking()
@@ -222,25 +268,53 @@ public class OfferService : IOfferService
             .AsNoTracking()
             .Where(o => o.RootOfferId == offer.RootOfferId)
             .GroupBy(o => o.RootOfferId)
-            .Select(g => new { Count = g.Count(), FirstCreatedAt = g.Min(o => o.CreatedAt) })
+            .Select(g => new
+            {
+                Count = g.Count(),
+                FirstCreatedAt = g.Min(o => o.CreatedAt),
+                MaxVersion = g.Max(o => o.Version)
+            })
             .FirstOrDefaultAsync(cancellationToken);
 
         detail.VersionsCount = chain?.Count ?? 1;
         // The offer is "created" when its first version was; a later version only has its own date.
         detail.RootCreatedAt = chain?.FirstCreatedAt ?? offer.CreatedAt;
+        var (callerId, callerRole) = await ResolveCallerAsync(currentUserId, cancellationToken);
+        var isLatest = offer.Version >= (chain?.MaxVersion ?? offer.Version);
+        OfferReviewMapping.ApplyToDetail(detail, offer, isLatest, callerId, callerRole);
         return detail;
     }
 
-    public async Task<OfferDocumentDto?> GetDocumentAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<OfferDocumentDto?> GetDocumentAsync(
+        Guid id,
+        CancellationToken cancellationToken,
+        Guid? currentUserId = null)
     {
         var offer = await FullOfferQuery()
             .AsNoTracking()
             .FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
 
-        return offer == null ? null : (await BuildLiveOfferViewAsync(offer, cancellationToken)).Document;
+        if (offer == null)
+        {
+            return null;
+        }
+
+        var (callerId, callerRole) = await ResolveCallerAsync(currentUserId, cancellationToken);
+        if (callerId.HasValue && !OfferReviewMapping.CanPrint(offer.ReviewStatus, offer.ReleasedAt, callerRole))
+        {
+            _audit?.SetEntity("offer", offer.Id, DisplayReference(offer));
+            throw new ForbiddenException(
+                "This offer must be reviewed and approved before printing.",
+                "review.required");
+        }
+
+        return (await BuildLiveOfferViewAsync(offer, cancellationToken)).Document;
     }
 
-    public async Task<List<OfferListItemDto>> GetVersionsAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<List<OfferListItemDto>> GetVersionsAsync(
+        Guid id,
+        CancellationToken cancellationToken,
+        Guid? currentUserId = null)
     {
         var rootOfferId = await _offers.GetAll()
             .AsNoTracking()
@@ -253,46 +327,73 @@ public class OfferService : IOfferService
             throw new NotFoundException("Offer was not found.");
         }
 
-        var versions = await _offers.GetAll()
+        var rows = await _offers.GetAll()
             .AsNoTracking()
             .Where(o => o.RootOfferId == rootOfferId)
             .OrderByDescending(o => o.Version)
             .ThenByDescending(o => o.CreatedAt)
-            .Select(o => new OfferListItemDto
+            .Select(o => new
             {
-                Id = o.Id,
-                Reference = o.Reference,
-                OfferType = o.OfferType,
-                SerialNumber = o.SerialNumber,
-                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
-                Version = o.Version,
-                CustomerId = o.CustomerId,
-                CustomerName = o.Customer.Name,
-                CustomerNameAr = o.Customer.NameAr,
-                IssueDate = o.IssueDate,
-                DueDate = o.DueDate,
-                Currency = o.Currency,
-                Status = o.Status,
-                Total = o.Total,
-                CreatedByName = o.CreatedBy.FullName,
-                CreatedAt = o.CreatedAt,
-                UpdatedAt = o.UpdatedAt,
-                LastModifiedByName = o.UpdatedBy != null
-                    ? o.UpdatedBy.FullName
-                    : o.CreatedBy.FullName,
-                LastModifiedAt = o.UpdatedAt,
-                ParentOfferId = o.ParentOfferId,
-                RootOfferId = o.RootOfferId
+                o.CreatedByUserId,
+                o.SubmittedByUserId,
+                Item = new OfferListItemDto
+                {
+                    Id = o.Id,
+                    Reference = o.Reference,
+                    OfferType = o.OfferType,
+                    SerialNumber = o.SerialNumber,
+                    SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
+                    Version = o.Version,
+                    CustomerId = o.CustomerId,
+                    CustomerName = o.Customer.Name,
+                    CustomerNameAr = o.Customer.NameAr,
+                    IssueDate = o.IssueDate,
+                    DueDate = o.DueDate,
+                    Currency = o.Currency,
+                    Status = o.Status,
+                    ReviewStatus = o.ReviewStatus,
+                    ContentRevision = o.ContentRevision,
+                    ReviewedByName = o.ReviewedBy != null ? o.ReviewedBy.FullName : o.ReviewedByName,
+                    ReviewedAt = o.ReviewedAt,
+                    ReviewNotes = o.ReviewNotes,
+                    SubmittedByName = o.SubmittedBy != null ? o.SubmittedBy.FullName : o.SubmittedByName,
+                    SubmittedForReviewAt = o.SubmittedForReviewAt,
+                    ReleasedAt = o.ReleasedAt,
+                    ReleasedByName = o.ReleasedBy != null ? o.ReleasedBy.FullName : null,
+                    ReleaseReason = o.ReleaseReason,
+                    Total = o.Total,
+                    CreatedByName = o.CreatedBy.FullName,
+                    CreatedAt = o.CreatedAt,
+                    UpdatedAt = o.UpdatedAt,
+                    LastModifiedByName = o.UpdatedBy != null
+                        ? o.UpdatedBy.FullName
+                        : o.CreatedBy.FullName,
+                    LastModifiedAt = o.UpdatedAt,
+                    ParentOfferId = o.ParentOfferId,
+                    RootOfferId = o.RootOfferId
+                }
             })
             .ToListAsync(cancellationToken);
+
+        var (callerId, callerRole) = await ResolveCallerAsync(currentUserId, cancellationToken);
+        var versions = rows.Select(r => r.Item).ToList();
 
         // Every row belongs to the same chain, so the count is the list length and the
         // offer's creation date is the earliest one in the list. Each row keeps its own CreatedAt.
         var rootCreatedAt = versions.Count > 0 ? versions.Min(version => version.CreatedAt) : default;
-        foreach (var version in versions)
+        var maxVersion = versions.Count > 0 ? versions.Max(version => version.Version) : 0;
+        foreach (var row in rows)
         {
+            var version = row.Item;
             version.VersionsCount = versions.Count;
             version.RootCreatedAt = rootCreatedAt;
+            OfferReviewMapping.ApplyToListItem(
+                version,
+                row.CreatedByUserId,
+                row.SubmittedByUserId,
+                version.Version >= maxVersion,
+                callerId,
+                callerRole);
         }
 
         return versions;
@@ -434,7 +535,11 @@ public class OfferService : IOfferService
 
             await EnsureReferenceIsFreeAsync(calculation.Draft, excludeOfferId: null, cancellationToken);
 
-            var offer = new Offer();
+            var offer = new Offer
+            {
+                ReviewStatus = ReviewStatus.NotSubmitted,
+                ContentRevision = 1
+            };
             ApplyCalculatedOffer(offer, calculation, creatorUserId, currentUserId);
             offer.IdempotencyKey = key;
             await _offers.AddAsync(offer);
@@ -568,6 +673,7 @@ public class OfferService : IOfferService
             throw new ConflictException("An offer with this reference and version already exists.");
         }
 
+        var invalidated = false;
         try
         {
             RemoveOfferChildren(offer);
@@ -579,6 +685,38 @@ public class OfferService : IOfferService
 
             var trackedOffer = await _offers.GetAll().FirstAsync(o => o.Id == id, cancellationToken);
             ApplyCalculatedOffer(trackedOffer, calculation, trackedOffer.CreatedByUserId, currentUserId);
+
+            trackedOffer.ContentRevision = offer.ContentRevision + 1;
+            trackedOffer.ReleasedAt = null;
+            trackedOffer.ReleasedByUserId = null;
+            trackedOffer.ReleaseReason = null;
+
+            if (offer.ReviewStatus is ReviewStatus.PendingReview or ReviewStatus.Approved or ReviewStatus.Exempt)
+            {
+                trackedOffer.ReviewStatus = ReviewStatus.NotSubmitted;
+                trackedOffer.ReviewedByUserId = null;
+                trackedOffer.ReviewedByName = null;
+                trackedOffer.ReviewedAt = null;
+                trackedOffer.ReviewNotes = null;
+                invalidated = true;
+
+                if (_reviews is not null)
+                {
+                    var actorName = await GetUserNameAsync(currentUserId, cancellationToken);
+                    await _reviews.AddAsync(new DocumentReview
+                    {
+                        DocumentType = "offer",
+                        DocumentId = trackedOffer.Id,
+                        RootId = trackedOffer.RootOfferId,
+                        Version = trackedOffer.Version,
+                        Action = "invalidated",
+                        ActorUserId = currentUserId,
+                        ActorName = actorName,
+                        ContentRevision = trackedOffer.ContentRevision
+                    });
+                }
+            }
+
             // Lines and batches were replaced; when the header values are unchanged EF would not mark
             // the offer itself as modified and its modified date would stay stale. A different value
             // forces the update, SaveChanges then stamps the real time.
@@ -595,8 +733,12 @@ public class OfferService : IOfferService
         }
 
         _cache.Invalidate(CacheRegions.Offers);
+        if (invalidated)
+        {
+            _changes.Publish([ChangeTopics.Reviews]);
+        }
 
-        return await GetByIdAsync(id, cancellationToken)
+        return await GetByIdAsync(id, cancellationToken, currentUserId)
             ?? throw new NotFoundException("Offer was not found after update.");
     }
 
@@ -652,7 +794,11 @@ public class OfferService : IOfferService
         // Every version has its own creation date: a revision is stamped with the time it is created
         // (by SaveChanges) and never inherits the date of an earlier version. The offer's first
         // creation date is exposed separately as RootCreatedAt.
-        var revisedOffer = new Offer();
+        var revisedOffer = new Offer
+        {
+            ReviewStatus = ReviewStatus.NotSubmitted,
+            ContentRevision = 1
+        };
         ApplyCalculatedOffer(revisedOffer, calculation, source.CreatedByUserId, currentUserId);
         revisedOffer.IdempotencyKey = key;
         await _offers.AddAsync(revisedOffer);
@@ -718,6 +864,12 @@ public class OfferService : IOfferService
         if (dto.Status == OfferStatus.Issued && offer.Status != OfferStatus.Issued)
         {
             await ValidateForIssueAsync(id, cancellationToken);
+            if (offer.ReviewStatus is not (ReviewStatus.Approved or ReviewStatus.Exempt))
+            {
+                throw new ConflictException(
+                    "Offer must be approved before it can be issued.",
+                    code: "review.required");
+            }
         }
 
         var previousStatus = offer.Status;
@@ -783,8 +935,25 @@ public class OfferService : IOfferService
         var label = versions[0].Reference;
         _offers.RemoveRange(versions);
 
+        var hasReviews = false;
+        if (_reviews is not null)
+        {
+            var reviewRows = await _reviews.GetAll()
+                .Where(r => r.DocumentType == "offer" && r.RootId == rootId.Value)
+                .ToListAsync(cancellationToken);
+            if (reviewRows.Count > 0)
+            {
+                _reviews.RemoveRange(reviewRows);
+                hasReviews = true;
+            }
+        }
+
         await _offers.SaveChangesAsync(cancellationToken);
         _cache.Invalidate(CacheRegions.Offers);
+        if (hasReviews)
+        {
+            _changes.Publish([ChangeTopics.Reviews]);
+        }
         _publisher.PublishInBackground(NotificationEventFactory.Create(
             _actor,
             NotificationTypes.OfferDeleted,
@@ -794,8 +963,8 @@ public class OfferService : IOfferService
         return true;
     }
 
-    // Drafts may be saved incomplete, so "at least one line" is enforced only when issuing.
-    private async Task ValidateForIssueAsync(Guid id, CancellationToken cancellationToken)
+    // Drafts may be saved incomplete, so "at least one line" is enforced only when issuing or submitting.
+    public async Task ValidateForIssueAsync(Guid id, CancellationToken cancellationToken)
     {
         var source = await FullOfferQuery()
             .AsNoTracking()
@@ -1005,6 +1174,9 @@ public class OfferService : IOfferService
             .Include(o => o.Customer)
             .Include(o => o.CreatedBy)
             .Include(o => o.UpdatedBy)
+            .Include(o => o.SubmittedBy)
+            .Include(o => o.ReviewedBy)
+            .Include(o => o.ReleasedBy)
             .Include(o => o.PaymentTerm)
             .Include(o => o.Lines)
             .ThenInclude(l => l.Packaging)
@@ -1417,6 +1589,40 @@ public class OfferService : IOfferService
             .Select(u => (UserRole?)u.Role)
             .FirstOrDefaultAsync(cancellationToken);
         return role == UserRole.Admin;
+    }
+
+    private async Task<(Guid? UserId, UserRole? Role)> ResolveCallerAsync(
+        Guid? currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var effectiveId = currentUserId ?? _actor?.UserId;
+        if (!effectiveId.HasValue || _users == null)
+        {
+            return (effectiveId, null);
+        }
+
+        var role = await _users.GetAll().AsNoTracking()
+            .Where(u => u.Id == effectiveId.Value)
+            .Select(u => (UserRole?)u.Role)
+            .FirstOrDefaultAsync(cancellationToken);
+        return (effectiveId, role);
+    }
+
+    private async Task<string> GetUserNameAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (_users is not null)
+        {
+            var fullName = await _users.GetAll().AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.FullName)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(fullName))
+            {
+                return fullName;
+            }
+        }
+
+        return _actor?.DisplayName ?? "System";
     }
 
     private void PublishCreatedAsync(Offer offer)

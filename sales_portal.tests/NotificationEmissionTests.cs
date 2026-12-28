@@ -71,6 +71,9 @@ public class NotificationEmissionTests
             ]
         });
         var created = await service.CreateAsync(draft, basics.User.Id, CancellationToken.None);
+        var storedOffer = db.Context.Offers.Single(o => o.Id == created.Id);
+        storedOffer.ReviewStatus = ReviewStatus.Approved;
+        await db.Context.SaveChangesAsync();
         publisher.Events.Clear();
 
         await service.UpdateStatusAsync(

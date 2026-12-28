@@ -104,18 +104,20 @@ public class DeleteTests
     }
 
     [Fact]
-    public async Task Deleting_a_user_removes_the_offers_they_created()
+    public async Task Deleting_a_user_with_offers_is_blocked_without_override()
     {
         using var db = new TestDatabase();
         var basics = TestFactory.SeedBasics(db.Context);
         var offer = TestFactory.AddOffer(db.Context, basics, "Loc/0001-2026/YL/TU");
 
-        Assert.True(await new UserService(
-            new Repository<User>(db.Context),
-            new Repository<Offer>(db.Context)).DeleteAsync(
-                basics.User.Id, basics.SecondUser.Id, CancellationToken.None));
+        var error = await Assert.ThrowsAsync<sales_portal.core.Exceptions.ConflictException>(() =>
+            new UserService(
+                new Repository<User>(db.Context),
+                new Repository<Offer>(db.Context)).DeleteAsync(
+                    basics.User.Id, basics.SecondUser.Id, CancellationToken.None));
 
-        Assert.DoesNotContain(db.Context.Users, u => u.Id == basics.User.Id);
-        Assert.Empty(db.Context.Offers);
+        Assert.Equal("user.has_documents", error.Code);
+        Assert.Contains(db.Context.Users, u => u.Id == basics.User.Id);
+        Assert.Contains(db.Context.Offers, o => o.Id == offer.Id);
     }
 }

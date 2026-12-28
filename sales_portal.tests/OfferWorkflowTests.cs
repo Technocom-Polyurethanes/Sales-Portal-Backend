@@ -76,6 +76,7 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         var seed = await SeedAsync();
         using var client = _factory.CreateAuthenticatedClient(seed.User.Id);
         var id = await CreateDraftAsync(client, BuildPayload(seed, NextReference()));
+        await ApproveOfferAsync(id);
 
         var response = await PatchStatusAsync(client, id, "issued");
 
@@ -254,6 +255,7 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         var seed = await SeedAsync();
         using var client = _factory.CreateAuthenticatedClient(seed.User.Id);
         var id = await CreateDraftAsync(client, BuildPayload(seed, NextReference()));
+        await ApproveOfferAsync(id);
         Assert.Equal(HttpStatusCode.OK, (await PatchStatusAsync(client, id, "Issued")).StatusCode);
 
         var response = await PatchStatusAsync(client, id, "Draft");
@@ -421,6 +423,15 @@ public class OfferWorkflowTests : IClassFixture<SalesPortalApiFactory>
         var response = await client.PostAsJsonAsync("/api/offers", payload);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await ReadJsonAsync(response)).GetProperty("id").GetGuid();
+    }
+
+    private async Task ApproveOfferAsync(Guid id)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var offer = await db.Offers.FirstAsync(o => o.Id == id);
+        offer.ReviewStatus = ReviewStatus.Approved;
+        await db.SaveChangesAsync();
     }
 
     private static Task<HttpResponseMessage> PatchStatusAsync(HttpClient client, Guid id, string status)

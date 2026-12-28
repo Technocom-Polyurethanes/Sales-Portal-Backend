@@ -25,7 +25,8 @@ public static class AuditEntryFactory
     {
         var statusCode = StatusFor(exception, result);
         var failed = exception is not null || statusCode >= StatusCodes.Status400BadRequest;
-        var action = failed && code == AuditActions.Login ? AuditActions.LoginFailed : code;
+        var effectiveCode = !string.IsNullOrWhiteSpace(audit.ActionOverride) ? audit.ActionOverride : code;
+        var action = failed && effectiveCode == AuditActions.Login ? AuditActions.LoginFailed : effectiveCode;
         var responseActor = facts?.ResponseActor;
         var failedLogin = failed && action is AuditActions.LoginFailed;
         var entityType = audit.EntityType ?? (responseActor is null ? EntityTypeFor(code) : "user");

@@ -33,6 +33,7 @@ public class UserService : IUserService
 
     private readonly IRepository<User> _users;
     private readonly IRepository<Offer> _offers;
+    private readonly IRepository<DocumentReview>? _reviews;
     private readonly IReferenceDataCache _cache;
     private readonly IChangeBroadcaster _changes;
     private readonly ICurrentActor? _actor;
@@ -46,10 +47,12 @@ public class UserService : IUserService
         IChangeBroadcaster? changes = null,
         ICurrentActor? actor = null,
         INotificationPublisher? publisher = null,
-        INotificationBroadcaster? notifications = null)
+        INotificationBroadcaster? notifications = null,
+        IRepository<DocumentReview>? reviews = null)
     {
         _users = users;
         _offers = offers;
+        _reviews = reviews;
         _cache = cache ?? NoReferenceDataCache.Instance;
         _changes = changes ?? NoChangeBroadcaster.Instance;
         _actor = actor;
@@ -299,20 +302,43 @@ public class UserService : IUserService
             }
         }
 
-        // Offers reference both the creator and last editor, so remove those chains first.
+        // Users with documents cannot be deleted unless an Admin explicitly forces deletion.
         var roots = await _offers.GetAll()
             .Where(o => o.CreatedByUserId == id || o.UpdatedByUserId == id)
             .Select(o => o.RootOfferId)
             .Distinct()
             .ToListAsync(cancellationToken);
-        var offers = await _offers.GetAll()
-            .Where(o => roots.Contains(o.RootOfferId))
+        if (roots.Count > 0)
+        {
+            throw new ConflictException(
+                $"This user has {roots.Count} document(s) and cannot be deleted. Deactivate the user instead.",
+                code: "user.has_documents",
+                extensions: new Dictionary<string, object?> { ["documentCount"] = roots.Count });
+        }
+
+        if (_reviews is not null)
+        {
+            var actorReviews = await _reviews.GetAll()
+                .Where(r => r.ActorUserId == id)
+                .ToListAsync(cancellationToken);
+            foreach (var review in actorReviews)
+            {
+                review.ActorUserId = null;
+            }
+        }
+
+        var referencedOffers = await _offers.GetAll()
+            .Where(o => o.SubmittedByUserId == id || o.ReviewedByUserId == id || o.ReleasedByUserId == id)
             .ToListAsync(cancellationToken);
-        _offers.RemoveRange(offers);
+        foreach (var offer in referencedOffers)
+        {
+            if (offer.SubmittedByUserId == id) offer.SubmittedByUserId = null;
+            if (offer.ReviewedByUserId == id) offer.ReviewedByUserId = null;
+            if (offer.ReleasedByUserId == id) offer.ReleasedByUserId = null;
+        }
 
         _users.Remove(user);
         await _users.SaveChangesAsync(cancellationToken);
-        _cache.Invalidate(CacheRegions.Offers);
         _changes.Publish([ChangeTopics.Users]);
         _notifications?.CloseUserSubscriptions(id);
         return true;

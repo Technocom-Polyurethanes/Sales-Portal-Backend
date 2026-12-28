@@ -6,6 +6,7 @@ public class OfferQueryParamsDto
 {
     public string? Search { get; set; }
     public OfferStatus? Status { get; set; }
+    public ReviewStatus? ReviewStatus { get; set; }
 
     /// <summary>
     /// When true (the default) only the highest version of each reference is returned.
