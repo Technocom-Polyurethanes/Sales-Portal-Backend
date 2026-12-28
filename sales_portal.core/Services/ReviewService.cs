@@ -110,6 +110,15 @@ public class ReviewService : IReviewService
         await SaveWithConcurrencyAsync(cancellationToken);
         PublishOfferAndReviewChanges();
 
+        _publisher.PublishInBackground(new NotificationEvent(
+            NotificationTypes.OfferReviewSubmitted,
+            actorUserId,
+            actor.FullName,
+            "offer",
+            offer.Id,
+            reference,
+            new Dictionary<string, object?> { ["version"] = offer.Version }));
+
         return await _offerService.GetByIdAsync(offer.Id, cancellationToken, actorUserId)
             ?? throw new NotFoundException("Offer was not found after submission.");
     }
@@ -213,6 +222,7 @@ public class ReviewService : IReviewService
 
         var now = DateTimeOffset.UtcNow;
         string reviewAction;
+        string notificationType;
 
         switch (dto.Decision)
         {
@@ -241,6 +251,7 @@ public class ReviewService : IReviewService
                 offer.ReleasedByUserId = null;
                 offer.ReleaseReason = null;
                 reviewAction = "approved";
+                notificationType = NotificationTypes.OfferReviewApproved;
                 _audit?.SetAction(AuditActions.OfferReviewApproved);
                 break;
 
@@ -261,6 +272,7 @@ public class ReviewService : IReviewService
                 offer.ReviewedAt = now;
                 offer.ReviewNotes = trimmedNote;
                 reviewAction = "changes_requested";
+                notificationType = NotificationTypes.OfferReviewChangesRequested;
                 _audit?.SetAction(AuditActions.OfferReviewChangesRequested);
                 break;
 
@@ -281,6 +293,7 @@ public class ReviewService : IReviewService
                 offer.ReviewedAt = now;
                 offer.ReviewNotes = trimmedNote;
                 reviewAction = "revoked";
+                notificationType = NotificationTypes.OfferReviewRevoked;
                 _audit?.SetAction(AuditActions.OfferReviewRevoked);
                 break;
 
@@ -308,6 +321,26 @@ public class ReviewService : IReviewService
 
         await SaveWithConcurrencyAsync(cancellationToken);
         PublishOfferAndReviewChanges();
+
+        var recipients = await BuildReviewRecipientsAsync(offer, actorUserId, cancellationToken);
+        if (recipients.Length > 0)
+        {
+            var meta = new Dictionary<string, object?> { ["version"] = offer.Version };
+            if (trimmedNote is not null)
+            {
+                meta["note"] = trimmedNote;
+            }
+
+            _publisher.PublishInBackground(new NotificationEvent(
+                notificationType,
+                actorUserId,
+                actor.FullName,
+                "offer",
+                offer.Id,
+                reference,
+                meta,
+                recipients));
+        }
 
         return await _offerService.GetByIdAsync(offer.Id, cancellationToken, actorUserId)
             ?? throw new NotFoundException("Offer was not found after review.");
@@ -546,6 +579,27 @@ public class ReviewService : IReviewService
             ChangesRequested = changesRequested,
             ApprovedThisMonth = approvedThisMonth
         };
+    }
+
+    private async Task<Guid[]> BuildReviewRecipientsAsync(
+        Offer offer,
+        Guid actorUserId,
+        CancellationToken cancellationToken)
+    {
+        var adminIds = await _users.GetAll()
+            .AsNoTracking()
+            .Where(u => u.IsActive && u.Role == UserRole.Admin)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+
+        var targets = new HashSet<Guid>(adminIds) { offer.CreatedByUserId };
+        if (offer.SubmittedByUserId is { } submitterId)
+        {
+            targets.Add(submitterId);
+        }
+
+        targets.Remove(actorUserId);
+        return targets.ToArray();
     }
 
     private async Task<User> LoadActorAsync(Guid userId, CancellationToken cancellationToken)

@@ -7,6 +7,11 @@ public static class NotificationTypes
     public const string OfferRevised = "offer.revised";
     public const string OfferStatusChanged = "offer.status_changed";
     public const string OfferDeleted = "offer.deleted";
+    public const string OfferReviewSubmitted = "offer.review_submitted";
+    public const string OfferReviewApproved = "offer.review_approved";
+    public const string OfferReviewChangesRequested = "offer.review_changes_requested";
+    public const string OfferReviewRevoked = "offer.review_revoked";
+    public const string OfferAdminOverride = "offer.admin_override";
     public const string CustomerCreated = "customer.created";
     public const string CustomerDeleted = "customer.deleted";
     public const string MaterialCreated = "material.created";

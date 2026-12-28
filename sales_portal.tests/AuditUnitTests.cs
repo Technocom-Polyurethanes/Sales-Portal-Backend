@@ -244,6 +244,20 @@ public class AuditUnitTests
         Assert.Empty(missing);
     }
 
+    [Theory]
+    [InlineData(AuditActions.OfferSubmittedForReview)]
+    [InlineData(AuditActions.OfferReviewWithdrawn)]
+    [InlineData(AuditActions.OfferReviewApproved)]
+    [InlineData(AuditActions.OfferReviewChangesRequested)]
+    [InlineData(AuditActions.OfferReviewRevoked)]
+    [InlineData(AuditActions.OfferPrinted)]
+    public void Offer_review_and_print_audit_actions_have_descriptions_and_offers_category(string action)
+    {
+        Assert.Contains(action, AuditActions.All);
+        Assert.Equal("offers", AuditActions.CategoryFor(action));
+        Assert.False(string.IsNullOrWhiteSpace(AuditActions.DescriptionFor(action)));
+    }
+
     private static HttpContext CreateHttpContext(ICurrentActor? actor, string? role)
     {
         var http = new DefaultHttpContext();
