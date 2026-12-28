@@ -5,7 +5,7 @@ Source of truth for every agent and developer working on this update. Commit it 
 in `Sales-Portal-Frontend/AGENTS.md`.
 
 - **Written:** 13 Dec 2026, against backend `d0fbf65` (merge of PR #43) and frontend `93da80f` (merge of PR #56).
-- **Status:** business rules confirmed by the owner on 14, 15 and 16 Dec 2026 (section 2.3). Currency, VAT and payment terms were answered on 20 Dec (O1, O2 closed). Still open: only the PO form code, which the owner will send. The PO design follows the owner's sample local PO, analysed in 4.0. Progress (28 Dec): branch 1 (yearly numbering) is merged and deployed, P0-BE-03 is still open; branch 2 (`feat/live-details`) is pushed with no pull request (log, 9.4).
+- **Status:** business rules confirmed by the owner on 14, 15 and 16 Dec 2026 (section 2.3). Currency, VAT and payment terms were answered on 20 Dec (O1, O2 closed). Still open: only the PO form code, which the owner will send. The PO design follows the owner's sample local PO, analysed in 4.0. Progress (28 Dec): branch 1 (yearly numbering) is done and live; branch 2 (`feat/live-details`) has open pull requests (BE #47, FE #61) awaiting the owner's test and merge (log, 9.4).
 - **Branches:** one major feature at a time. Read section 9.1 before creating any branch.
 - **Deadline:** tasks `P0-*` marked **[A]** must be in production **before 1 Jan 2027**. Without them the
   first 2027 documents continue the 2026 sequence instead of restarting at `0001`.
@@ -168,6 +168,7 @@ rendering, which is out of scope here.
 | Older approved versions | Everyone can print them |
 | Printout details | **Always current** (15 Dec, replaces "as at approval") |
 | Admin | **Nothing is locked** (15 Dec) |
+| Deactivated bank account | An **issued** offer keeps printing it; drafts and new versions use active accounts only (28 Dec) |
 | Branches | One major feature at a time, tested and merged before the next (15 Dec) |
 | Reviewer name on the PDF | No, portal only |
 | Who creates and edits POs | Admin and Sales |
@@ -785,7 +786,7 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Files: `src/lib/calculations/reference.ts` and test, `features/offers/api.ts`, `builderInit.ts`, `draft.ts`, `types.ts`, `mappers.ts`, `hooks/useBuilderCatalog.ts`, `hooks/useOfferBuilder.ts`.
   - Steps: parse the four prefixes; build from `sequenceYear`; send `issueDate` to `next-sequence` and refresh the preview when the year changes; show the cross-year error on the date field, with an override confirmation for Admin.
   - Verify: FE check; tests for a January date previewing `0001`, a revision keeping `-2026`, and a PO version 2 showing exactly the reference of version 1.
-- [ ] **P0-BE-03 [A]** · Backend · `deployment-engineer` · `verification`
+- [x] **P0-BE-03 [A]** · Backend · `deployment-engineer` · `verification`
   - Files: `docs/API.md`, `docs/DEPLOYMENT.md`.
   - Steps: document in `docs/API.md` that numbering is per `document_kind` and year, the four prefixes and that every version keeps its reference, and that offers and POs do not share numbers; back up; set `Database__AutoMigrate=true`; release backend then frontend; check the `offer` rows of `document_sequences` against the latest offer number.
   - Verify: `GET /api/offers/next-sequence?offerType=Loc&issueDate=2027-01-01` returns 1; a 2026 date returns the previous maximum + 1; `docs/API.md` describes separate offer and PO counters.
@@ -837,11 +838,11 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Files: `features/reviews/components/ReviewCard.tsx`, new `features/reviews/components/OverrideDialog.tsx`, `features/offers/pages/OfferDetailsPage.tsx`, `features/account/permissions.ts`, `features/users/pages/UsersPage.tsx`, `i18n/en.json`, `ar.json`.
   - Steps: override confirmations, release button, "Issued without approval" badge.
   - Verify: FE check; an Admin releases, Sales prints, an edit locks it again.
-- [ ] **P1-BE-06** · Backend · `fullstack-developer` · `senior-backend`
+- [x] **P1-BE-06** · Backend · `fullstack-developer` · `senior-backend`
   - Files: `core/Services/OfferService.cs`, `OfferDocumentBuilder.cs`, `tests/OfferWorkflowTests.cs`.
   - Steps: implement 4.4 for offers.
   - Verify: renaming a customer or product changes the offer detail and `/document` response at once.
-- [ ] **P1-FE-05** · Frontend · `frontend-developer` · `react-best-practices`
+- [x] **P1-FE-05** · Frontend · `frontend-developer` · `react-best-practices`
   - Files: `features/offers/hooks/useOfferDetails.ts`, `useOffers.ts`, `draft.ts`, `document.ts`.
   - Steps: prefer current names over stored ones and subscribe to the topics in 4.4.
   - Verify: FE check; an open offer updates after a rename in another tab.
@@ -1083,3 +1084,5 @@ when its last part is done; log each part.
 | 2026-12-22 | P0-BE-01, P0-BE-02, P0-FE-01, P0-BE-03 (docs only) | both | BE `fc31ad4` (PR #45), FE `2f51560` (PR #60); not merged | CI passed on both heads (backend 449 tests); migration SQL checked on PostgreSQL 16 at `1a9005b`; backend not built locally (NuGet blocked); the Postgres concurrency test did not run against a database | Fixed: initials fallback, non-atomic Admin year move, wrong Postgres test assertions, stale restored preview, chosen first number overwritten. Later commits added: sort by sequence year and serial, legacy serial and year kept on new versions, fresh-install detection, year-move guard, and FE alignment of the Admin override with server allocation. P0-BE-03 stays open until the owner backs up, releases and verifies in production (before 1 Jan 2027) | Owner: test, merge backend then frontend, finish P0-BE-03. Then P1-BE-06 (`feat/live-details`) |
 | 2026-12-24 | P0-BE-01, P0-BE-02, P0-FE-01 merged and deployed | both | BE merge `b87c3b5` (PR #45), FE merge `cf6432f` (PR #60), 23 Dec | Both CI and deploy runs succeeded; backend `/health` after deploy: Healthy, database Up | Not confirmed: database backup, migration applied in production (`Database__AutoMigrate`), 2027 preview returns 1, owner's test result. `/health` does not show whether the migration ran. P0-BE-03 stays open | Finish P0-BE-03, record the test result, then P1-BE-06 (`feat/live-details`) |
 | 2026-12-28 | P1-BE-06, P1-FE-05 (pushed, not merged; boxes left unticked) | both | `feat/live-details`: BE `93b41c8`, FE `708adeb`, 23 Dec; no pull request | FE at `708adeb`: typecheck pass, 748 tests in 123 files pass, build pass. BE: not built or tested here (NuGet blocked), and no CI run without a pull request | Branch 2 was started before the 9.1 gate was met (P0-BE-03 unconfirmed, no owner test result for branch 1); no exception is recorded. To check: the server's offer document now leaves off a deactivated bank account, while the web app chooses the printed banks from its own list; confirm which is intended | Owner: confirm P0-BE-03 and the branch 1 test, then open pull requests for `feat/live-details` |
+| 2026-12-28 | P0-BE-03 | backend | `b87c3b5` in production | Owner confirmed on 28 Dec: migration ran and the feature works | Closes branch 1. The database backup and the 2027 preview check were not stated separately. Owner also approved having started branch 2 before this was recorded (exception to 9.1) | – |
+| 2026-12-28 | P1-BE-06, P1-FE-05 | both | `feat/live-details`: BE `ad60382` (PR #47), FE `177f16a` (PR #61); not merged | CI passed on both heads; FE locally: typecheck, 751 tests, build | New rule: an issued offer keeps a bank deactivated later (2.3), in both apps; a new version drops it. Offers without a stored selection use the banks in their saved snapshot. A deleted (not deactivated) account still disappears from old offers | Owner: test, merge backend then frontend. Then P0-BE-04 (`feat/offer-review`) |
