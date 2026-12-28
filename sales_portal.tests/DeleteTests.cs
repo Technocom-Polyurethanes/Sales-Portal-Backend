@@ -120,4 +120,22 @@ public class DeleteTests
         Assert.Contains(db.Context.Users, u => u.Id == basics.User.Id);
         Assert.Contains(db.Context.Offers, o => o.Id == offer.Id);
     }
+
+    [Fact]
+    public async Task Admin_override_can_force_delete_a_user_with_offers()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        TestFactory.AddOffer(db.Context, basics, "Loc/0001-2026/YL/TU");
+
+        Assert.True(await TestFactory.CreateUserService(db.Context).DeleteAsync(
+            basics.User.Id,
+            basics.SecondUser.Id,
+            CancellationToken.None,
+            adminOverride: true,
+            overrideReason: "Employee offboarded"));
+
+        Assert.DoesNotContain(db.Context.Users, u => u.Id == basics.User.Id);
+        Assert.Empty(db.Context.Offers);
+    }
 }

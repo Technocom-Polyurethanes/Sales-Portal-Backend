@@ -227,19 +227,37 @@ public class ReviewService : IReviewService
         switch (dto.Decision)
         {
             case ReviewDecision.Approve:
-                if (!isLatest && !issuedWithoutApproval)
-                {
-                    throw new ConflictException("Only the latest version can be reviewed.", "review.not_latest");
-                }
-
-                if (offer.ReviewStatus != ReviewStatus.PendingReview && !issuedWithoutApproval)
-                {
-                    throw new ConflictException("Only offers awaiting review can be approved.", "review.invalid_state");
-                }
-
                 if (isSelf)
                 {
-                    throw new ForbiddenException("Self-approval requires an administrator override.", "review.self_review");
+                    if (!dto.Override)
+                    {
+                        throw new ConflictException(
+                            "Confirm self-approval override to approve your own document.",
+                            "review.self_approval");
+                    }
+
+                    AdminOverrideRecorder.RecordAdditional(
+                        _audit, _publisher, actorUserId, actor.FullName, "offer", offer.Id, reference,
+                        "self_approval", dto.OverrideReason,
+                        new Dictionary<string, string> { ["selfApproval"] = "true" });
+                }
+
+                if ((!isLatest && !issuedWithoutApproval)
+                    || (offer.ReviewStatus != ReviewStatus.PendingReview && !issuedWithoutApproval))
+                {
+                    if (!dto.Override)
+                    {
+                        if (!isLatest && !issuedWithoutApproval)
+                        {
+                            throw new ConflictException("Only the latest version can be reviewed.", "review.not_latest");
+                        }
+
+                        throw new ConflictException("Only offers awaiting review can be approved.", "review.invalid_state");
+                    }
+
+                    AdminOverrideRecorder.RecordAdditional(
+                        _audit, _publisher, actorUserId, actor.FullName, "offer", offer.Id, reference,
+                        "approve_unsubmitted", dto.OverrideReason);
                 }
 
                 offer.ReviewStatus = ReviewStatus.Approved;
@@ -284,7 +302,14 @@ public class ReviewService : IReviewService
 
                 if (offer.Status != OfferStatus.Draft)
                 {
-                    throw new ConflictException("Approval cannot be revoked after the offer is issued.", "review.already_issued");
+                    if (!dto.Override)
+                    {
+                        throw new ConflictException("Approval cannot be revoked after the offer is issued.", "review.already_issued");
+                    }
+
+                    AdminOverrideRecorder.RecordAdditional(
+                        _audit, _publisher, actorUserId, actor.FullName, "offer", offer.Id, reference,
+                        "revoke_after_issue", dto.OverrideReason);
                 }
 
                 offer.ReviewStatus = ReviewStatus.ChangesRequested;
@@ -402,6 +427,15 @@ public class ReviewService : IReviewService
                 "review.required");
         }
 
+        if (actor.Role == UserRole.Admin
+            && offer.ReviewStatus is not (ReviewStatus.Approved or ReviewStatus.Exempt)
+            && offer.ReleasedAt is null)
+        {
+            AdminOverrideRecorder.RecordAdditional(
+                _audit, _publisher, actorUserId, actor.FullName, "offer", offer.Id, reference,
+                "print_unapproved", null);
+        }
+
         return new PrintOfferResponseDto
         {
             ReviewStatus = offer.ReviewStatus,
@@ -409,18 +443,80 @@ public class ReviewService : IReviewService
         };
     }
 
-    public Task<OfferDetailDto> ReleaseOfferAsync(
+    public async Task<OfferDetailDto> ReleaseOfferAsync(
         Guid offerId,
         string? reason,
         Guid adminUserId,
-        CancellationToken cancellationToken) =>
-        throw new NotImplementedException();
+        CancellationToken cancellationToken)
+    {
+        var offer = await _offers.GetAll()
+            .Include(o => o.CreatedBy)
+            .FirstOrDefaultAsync(o => o.Id == offerId, cancellationToken)
+            ?? throw new NotFoundException("Offer was not found.");
 
-    public Task<OfferDetailDto> WithdrawOfferReleaseAsync(
+        var reference = DisplayReference(offer);
+        _audit?.SetEntity("offer", offer.Id, reference);
+
+        var actor = await LoadActorAsync(adminUserId, cancellationToken);
+        if (actor.Role != UserRole.Admin)
+        {
+            throw new ForbiddenException("Only administrators can release an unapproved offer.", "admin.override_required");
+        }
+
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (trimmedReason is { Length: > 500 })
+        {
+            throw new ValidationException("Release reason must be 500 characters or fewer.");
+        }
+
+        offer.ReleasedAt = DateTimeOffset.UtcNow;
+        offer.ReleasedByUserId = adminUserId;
+        offer.ReleaseReason = trimmedReason;
+
+        await SaveWithConcurrencyAsync(cancellationToken);
+        PublishOfferAndReviewChanges();
+
+        AdminOverrideRecorder.RecordPrimary(
+            _audit, _publisher, adminUserId, actor.FullName, "offer", offer.Id, reference,
+            "release_without_review", trimmedReason);
+
+        return await _offerService.GetByIdAsync(offer.Id, cancellationToken, adminUserId)
+            ?? throw new NotFoundException("Offer was not found after release.");
+    }
+
+    public async Task<OfferDetailDto> WithdrawOfferReleaseAsync(
         Guid offerId,
         Guid adminUserId,
-        CancellationToken cancellationToken) =>
-        throw new NotImplementedException();
+        CancellationToken cancellationToken)
+    {
+        var offer = await _offers.GetAll()
+            .Include(o => o.CreatedBy)
+            .FirstOrDefaultAsync(o => o.Id == offerId, cancellationToken)
+            ?? throw new NotFoundException("Offer was not found.");
+
+        var reference = DisplayReference(offer);
+        _audit?.SetEntity("offer", offer.Id, reference);
+
+        var actor = await LoadActorAsync(adminUserId, cancellationToken);
+        if (actor.Role != UserRole.Admin)
+        {
+            throw new ForbiddenException("Only administrators can withdraw a release.", "admin.override_required");
+        }
+
+        offer.ReleasedAt = null;
+        offer.ReleasedByUserId = null;
+        offer.ReleaseReason = null;
+
+        await SaveWithConcurrencyAsync(cancellationToken);
+        PublishOfferAndReviewChanges();
+
+        AdminOverrideRecorder.RecordPrimary(
+            _audit, _publisher, adminUserId, actor.FullName, "offer", offer.Id, reference,
+            "withdraw_release", null);
+
+        return await _offerService.GetByIdAsync(offer.Id, cancellationToken, adminUserId)
+            ?? throw new NotFoundException("Offer was not found after release withdrawal.");
+    }
 
     public async Task<PaginatedResultDto<ReviewQueueItemDto>> GetQueueAsync(
         ReviewQueueQueryDto query,

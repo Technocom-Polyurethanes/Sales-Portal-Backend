@@ -231,5 +231,20 @@ public class RoleAuthorizationTests : IClassFixture<SalesPortalApiFactory>
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/settings", EmptyBody)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/audit-logs")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/system/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"/api/offers/{id}/release", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/offers/{id}/release")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Sales")]
+    [InlineData("Accountant")]
+    [InlineData("Reviewer")]
+    public async Task Non_admins_cannot_release_or_withdraw_release(string role)
+    {
+        using var client = _factory.CreateAuthenticatedClient(role: role);
+        var id = Guid.NewGuid();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"/api/offers/{id}/release", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/offers/{id}/release")).StatusCode);
     }
 }

@@ -273,6 +273,33 @@ public class OffersController : ControllerBase
             cancellationToken));
     }
 
+    [Audit(AuditActions.OfferAdminOverride)]
+    [HttpPost("{id:guid}/release")]
+    [Authorize(Policy = Policies.AdminOverride)]
+    public async Task<ActionResult<OfferDetailDto>> ReleaseOffer(
+        Guid id,
+        [FromBody] ReleaseOfferRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.ReleaseOfferAsync(id, request?.Reason, userId.Value, cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferAdminOverride)]
+    [HttpDelete("{id:guid}/release")]
+    [Authorize(Policy = Policies.AdminOverride)]
+    public async Task<ActionResult<OfferDetailDto>> WithdrawOfferRelease(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.WithdrawOfferReleaseAsync(id, userId.Value, cancellationToken));
+    }
+
     private Guid? CurrentUserId()
     {
         var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);

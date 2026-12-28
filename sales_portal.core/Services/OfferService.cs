@@ -586,14 +586,25 @@ public class OfferService : IOfferService
             throw new NotFoundException("Offer was not found.");
         }
 
-        if (offer.Status != OfferStatus.Draft)
+        await EnsureAdminOverrideAsync(draft.Override, currentUserId, cancellationToken);
+
+        if (offer.Status != OfferStatus.Draft && !draft.Override)
         {
-            throw new ValidationException("Only draft offers can be updated.");
+            throw new ConflictException("Only draft offers can be updated.", "status.locked");
         }
 
         if (draft.OfferType == null)
         {
             throw new ValidationException("Offer type is required.");
+        }
+
+        var actorName = await GetUserNameAsync(currentUserId, cancellationToken);
+        if (offer.Status != OfferStatus.Draft && draft.Override)
+        {
+            AdminOverrideRecorder.RecordAdditional(
+                _audit, _publisher, currentUserId, actorName, "offer", offer.Id, DisplayReference(offer),
+                "edit_non_draft", draft.OverrideReason,
+                new Dictionary<string, string> { ["status"] = offer.Status.ToString() });
         }
 
         // The reference is never taken from the client: the offer keeps its number,
@@ -642,6 +653,15 @@ public class OfferService : IOfferService
                 await releaser.ReleaseAsync(DocumentKind.Offer, oldYear, oldNumber, cancellationToken);
                 _audit?.AddDetail("freedNumber", $"{DocumentKind.Offer}:{oldYear}:{oldNumber}");
             }
+
+            AdminOverrideRecorder.RecordAdditional(
+                _audit, _publisher, currentUserId, actorName, "offer", offer.Id, DisplayReference(offer),
+                "cross_year_draft", draft.OverrideReason,
+                new Dictionary<string, string>
+                {
+                    ["fromYear"] = oldYear.ToString(),
+                    ["toYear"] = sequenceYear.ToString()
+                });
         }
 
         draft.Reference = ReferenceRules.Build(draft.OfferType.Value, sequence,
@@ -656,7 +676,7 @@ public class OfferService : IOfferService
         draft.RootOfferId = offer.RootOfferId;
         draft.ParentOfferId = offer.ParentOfferId;
         draft.CreatedByUserId = offer.CreatedByUserId;
-        draft.Status = OfferStatus.Draft;
+        draft.Status = offer.Status;
 
         var catalog = await LoadCatalogAsync(draft, cancellationToken);
         var calculation = _calculator.Calculate(draft, catalog);
@@ -702,7 +722,6 @@ public class OfferService : IOfferService
 
                 if (_reviews is not null)
                 {
-                    var actorName = await GetUserNameAsync(currentUserId, cancellationToken);
                     await _reviews.AddAsync(new DocumentReview
                     {
                         DocumentType = "offer",
@@ -855,20 +874,54 @@ public class OfferService : IOfferService
             throw new NotFoundException("Offer was not found.");
         }
 
+        await EnsureAdminOverrideAsync(dto.Override, currentUserId, cancellationToken);
+        var actorName = await GetUserNameAsync(currentUserId, cancellationToken);
+        var reference = DisplayReference(offer);
+
         if (!IsValidStatusTransition(offer.Status, dto.Status))
         {
-            throw new ValidationException(
-                $"Cannot transition an offer from {offer.Status} to {dto.Status}.");
+            if (!dto.Override)
+            {
+                throw new ValidationException(
+                    $"Cannot transition an offer from {offer.Status} to {dto.Status}.");
+            }
+
+            AdminOverrideRecorder.RecordAdditional(
+                _audit, _publisher, currentUserId, actorName, "offer", offer.Id, reference,
+                "status_order", dto.OverrideReason,
+                new Dictionary<string, string>
+                {
+                    ["from"] = offer.Status.ToString(),
+                    ["to"] = dto.Status.ToString()
+                });
         }
 
         if (dto.Status == OfferStatus.Issued && offer.Status != OfferStatus.Issued)
         {
-            await ValidateForIssueAsync(id, cancellationToken);
+            try
+            {
+                await ValidateForIssueAsync(id, cancellationToken);
+            }
+            catch (OfferValidationException ex) when (dto.Override)
+            {
+                AdminOverrideRecorder.RecordAdditional(
+                    _audit, _publisher, currentUserId, actorName, "offer", offer.Id, reference,
+                    "issue_incomplete", dto.OverrideReason,
+                    new Dictionary<string, string> { ["missingItems"] = string.Join("; ", ex.Errors) });
+            }
+
             if (offer.ReviewStatus is not (ReviewStatus.Approved or ReviewStatus.Exempt))
             {
-                throw new ConflictException(
-                    "Offer must be approved before it can be issued.",
-                    code: "review.required");
+                if (!dto.Override)
+                {
+                    throw new ConflictException(
+                        "Offer must be approved before it can be issued.",
+                        code: "review.required");
+                }
+
+                AdminOverrideRecorder.RecordAdditional(
+                    _audit, _publisher, currentUserId, actorName, "offer", offer.Id, reference,
+                    "issue_without_approval", dto.OverrideReason);
             }
         }
 
@@ -1579,6 +1632,14 @@ public class OfferService : IOfferService
 
         // Any counter or released row across any year means this kind is no longer a fresh install.
         return !await _sequences.HasCounterAsync(DocumentKind.Offer, cancellationToken);
+    }
+
+    private async Task EnsureAdminOverrideAsync(bool isOverride, Guid userId, CancellationToken cancellationToken)
+    {
+        if (isOverride && !await IsAdminAsync(userId, cancellationToken))
+        {
+            throw new ForbiddenException("Only administrators can override workflow locks.", "admin.override_required");
+        }
     }
 
     private async Task<bool> IsAdminAsync(Guid userId, CancellationToken cancellationToken)

@@ -251,6 +251,7 @@ public class AuditUnitTests
     [InlineData(AuditActions.OfferReviewChangesRequested)]
     [InlineData(AuditActions.OfferReviewRevoked)]
     [InlineData(AuditActions.OfferPrinted)]
+    [InlineData(AuditActions.OfferAdminOverride)]
     public void Offer_review_and_print_audit_actions_have_descriptions_and_offers_category(string action)
     {
         Assert.Contains(action, AuditActions.All);

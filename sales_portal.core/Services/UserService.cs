@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using sales_portal.core.Audit;
 using sales_portal.core.Caching;
 using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
@@ -39,6 +40,7 @@ public class UserService : IUserService
     private readonly ICurrentActor? _actor;
     private readonly INotificationPublisher? _publisher;
     private readonly INotificationBroadcaster? _notifications;
+    private readonly IAuditContext? _audit;
 
     public UserService(
         IRepository<User> users,
@@ -48,11 +50,13 @@ public class UserService : IUserService
         ICurrentActor? actor = null,
         INotificationPublisher? publisher = null,
         INotificationBroadcaster? notifications = null,
-        IRepository<DocumentReview>? reviews = null)
+        IRepository<DocumentReview>? reviews = null,
+        IAuditContext? audit = null)
     {
         _users = users;
         _offers = offers;
         _reviews = reviews;
+        _audit = audit;
         _cache = cache ?? NoReferenceDataCache.Instance;
         _changes = changes ?? NoChangeBroadcaster.Instance;
         _actor = actor;
@@ -276,7 +280,9 @@ public class UserService : IUserService
     public async Task<bool> DeleteAsync(
         Guid id,
         Guid actingUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool adminOverride = false,
+        string? overrideReason = null)
     {
         var user = await _users.GetAll()
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
@@ -310,16 +316,50 @@ public class UserService : IUserService
             .ToListAsync(cancellationToken);
         if (roots.Count > 0)
         {
-            throw new ConflictException(
-                $"This user has {roots.Count} document(s) and cannot be deleted. Deactivate the user instead.",
-                code: "user.has_documents",
-                extensions: new Dictionary<string, object?> { ["documentCount"] = roots.Count });
+            if (!adminOverride)
+            {
+                throw new ConflictException(
+                    $"This user has {roots.Count} document(s) and cannot be deleted. Deactivate the user instead.",
+                    code: "user.has_documents",
+                    extensions: new Dictionary<string, object?> { ["documentCount"] = roots.Count });
+            }
+
+            var actingRole = await _users.GetAll().AsNoTracking()
+                .Where(u => u.Id == actingUserId)
+                .Select(u => (UserRole?)u.Role)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (actingRole != UserRole.Admin)
+            {
+                throw new ForbiddenException(
+                    "Only administrators can force delete a user with documents.",
+                    "admin.override_required");
+            }
+
+            var offersToDelete = await _offers.GetAll()
+                .Where(o => roots.Contains(o.RootOfferId))
+                .ToListAsync(cancellationToken);
+            _offers.RemoveRange(offersToDelete);
+
+            if (_reviews is not null)
+            {
+                var chainReviews = await _reviews.GetAll()
+                    .Where(r => r.DocumentType == "offer" && roots.Contains(r.RootId))
+                    .ToListAsync(cancellationToken);
+                _reviews.RemoveRange(chainReviews);
+            }
+
+            _audit?.AddDetail("overrideLock", "delete_user_with_documents");
+            _audit?.AddDetail("documentCount", roots.Count.ToString());
+            if (!string.IsNullOrWhiteSpace(overrideReason))
+            {
+                _audit?.AddDetail("overrideReason", overrideReason.Trim());
+            }
         }
 
         if (_reviews is not null)
         {
             var actorReviews = await _reviews.GetAll()
-                .Where(r => r.ActorUserId == id)
+                .Where(r => r.ActorUserId == id && (roots.Count == 0 || !roots.Contains(r.RootId)))
                 .ToListAsync(cancellationToken);
             foreach (var review in actorReviews)
             {
@@ -328,7 +368,8 @@ public class UserService : IUserService
         }
 
         var referencedOffers = await _offers.GetAll()
-            .Where(o => o.SubmittedByUserId == id || o.ReviewedByUserId == id || o.ReleasedByUserId == id)
+            .Where(o => (o.SubmittedByUserId == id || o.ReviewedByUserId == id || o.ReleasedByUserId == id)
+                && (roots.Count == 0 || !roots.Contains(o.RootOfferId)))
             .ToListAsync(cancellationToken);
         foreach (var offer in referencedOffers)
         {
@@ -339,6 +380,11 @@ public class UserService : IUserService
 
         _users.Remove(user);
         await _users.SaveChangesAsync(cancellationToken);
+        if (roots.Count > 0)
+        {
+            _cache.Invalidate(CacheRegions.Offers);
+            _changes.Publish([ChangeTopics.Reviews]);
+        }
         _changes.Publish([ChangeTopics.Users]);
         _notifications?.CloseUserSubscriptions(id);
         return true;
