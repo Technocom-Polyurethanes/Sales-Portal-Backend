@@ -68,6 +68,78 @@ public class OfferLiveDetailsTests
         Assert.Equal("Bank A Renamed", bank.Bank);
     }
 
+    [Theory]
+    [InlineData(OfferStatus.Issued)]
+    [InlineData(OfferStatus.Accepted)]
+    [InlineData(OfferStatus.Rejected)]
+    public async Task An_issued_offer_keeps_a_bank_that_is_deactivated_later(OfferStatus status)
+    {
+        using var db = new TestDatabase();
+        var setup = Seed(db);
+        var service = TestFactory.CreateOfferService(db.Context);
+        var created = await CreateAsync(service, setup, bankAccountIds: [setup.BankA.Id, setup.BankB.Id]);
+        await SetStatusAsync(db, created.Id, status);
+
+        setup.BankB.IsActive = false;
+        await db.Context.SaveChangesAsync();
+
+        // A fresh service, so the cached catalog cannot hide the change.
+        service = TestFactory.CreateOfferService(db.Context);
+        var detail = await service.GetByIdAsync(created.Id, CancellationToken.None);
+        var document = await service.GetDocumentAsync(created.Id, CancellationToken.None);
+
+        Assert.Equal(new[] { "Bank A", "Bank B" }, detail!.Document!.BankAccounts.Select(b => b.Bank));
+        Assert.Equal(new[] { "Bank A", "Bank B" }, document!.BankAccounts.Select(b => b.Bank));
+    }
+
+    [Fact]
+    public async Task An_issued_offer_without_a_selection_keeps_the_banks_it_was_printed_with()
+    {
+        using var db = new TestDatabase();
+        var setup = Seed(db);
+        var service = TestFactory.CreateOfferService(db.Context);
+        var created = await CreateAsync(service, setup, bankAccountIds: [setup.BankA.Id, setup.BankB.Id]);
+        var offer = await db.Context.Set<Offer>().FindAsync(created.Id);
+        offer!.BankAccountIds = null;
+        offer.Status = OfferStatus.Issued;
+        setup.BankB.IsActive = false;
+        var neverPrinted = Bank("Bank C", sortOrder: 3);
+        neverPrinted.IsActive = false;
+        db.Context.Add(neverPrinted);
+        await db.Context.SaveChangesAsync();
+
+        service = TestFactory.CreateOfferService(db.Context);
+        var document = await service.GetDocumentAsync(created.Id, CancellationToken.None);
+
+        Assert.Equal(new[] { "Bank A", "Bank B" }, document!.BankAccounts.Select(b => b.Bank));
+    }
+
+    [Fact]
+    public async Task A_new_version_drops_the_deactivated_bank_and_the_issued_one_keeps_it()
+    {
+        using var db = new TestDatabase();
+        var setup = Seed(db);
+        var service = TestFactory.CreateOfferService(db.Context);
+        var created = await CreateAsync(service, setup, bankAccountIds: [setup.BankA.Id, setup.BankB.Id]);
+        await SetStatusAsync(db, created.Id, OfferStatus.Issued);
+        setup.BankB.IsActive = false;
+        await db.Context.SaveChangesAsync();
+
+        service = TestFactory.CreateOfferService(db.Context);
+        var revised = await service.ReviseAsync(created.Id, setup.Basics.User.Id, CancellationToken.None);
+        var source = await service.GetDocumentAsync(created.Id, CancellationToken.None);
+
+        Assert.Equal(new[] { setup.BankA.Id }, revised.BankAccountIds);
+        Assert.Equal(2, source!.BankAccounts.Count);
+    }
+
+    private static async Task SetStatusAsync(TestDatabase db, Guid id, OfferStatus status)
+    {
+        var offer = await db.Context.Set<Offer>().FindAsync(id);
+        offer!.Status = status;
+        await db.Context.SaveChangesAsync();
+    }
+
     private static async Task<OfferDetailDto> CreateAsync(OfferService service, Setup setup, Guid[]? bankAccountIds)
     {
         var draft = new OfferDraftDto

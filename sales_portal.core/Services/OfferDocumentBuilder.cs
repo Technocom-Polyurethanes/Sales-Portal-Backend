@@ -151,8 +151,8 @@ public class OfferDocumentBuilder : IOfferDocumentBuilder
                 .OrderBy(batch => batch.BatchNumber)
                 .Select(batch => BuildDeliveryBatch(batch, calculation))
                 .ToList(),
+            // The caller decides which accounts apply: an issued offer keeps deactivated ones.
             BankAccounts = catalog.BankAccounts
-                .Where(account => account.IsActive)
                 .OrderBy(account => account.SortOrder)
                 .Select(account => new DocumentBankAccountDto
                 {

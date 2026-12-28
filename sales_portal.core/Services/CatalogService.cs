@@ -238,7 +238,8 @@ public class CatalogService : ICatalogService
             Materials = snapshot.Materials,
             PackageTypes = snapshot.PackageTypes,
             PaymentTerms = snapshot.PaymentTerms,
-            BankAccounts = snapshot.BankAccounts,
+            BankAccounts = snapshot.BankAccounts.Where(account => account.IsActive).ToList(),
+            InactiveBankAccounts = snapshot.BankAccounts.Where(account => !account.IsActive).ToList(),
             CompanySettings = snapshot.CompanySettings,
             WorkspaceSettings = snapshot.WorkspaceSettings
         };
@@ -260,7 +261,6 @@ public class CatalogService : ICatalogService
 
         var bankAccounts = await _bankAccounts.GetAll()
             .AsNoTracking()
-            .Where(account => account.IsActive)
             .OrderBy(account => account.SortOrder)
             .ToListAsync(cancellationToken);
 

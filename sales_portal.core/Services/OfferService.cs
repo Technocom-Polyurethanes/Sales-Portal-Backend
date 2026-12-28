@@ -641,6 +641,7 @@ public class OfferService : IOfferService
         draft.Status = OfferStatus.Draft;
         // A revision keeps the creator of the offer it comes from; only the editor changes.
         draft.CreatedByUserId = source.CreatedByUserId;
+        await DropDeactivatedBanksAsync(draft, cancellationToken);
 
         var catalog = await LoadCatalogAsync(draft, cancellationToken);
         var calculation = _calculator.Calculate(draft, catalog);
@@ -888,6 +889,25 @@ public class OfferService : IOfferService
         return catalog;
     }
 
+    // A new version is a draft, so it cannot take over an account that has since been deactivated.
+    private async Task DropDeactivatedBanksAsync(OfferDraftDto draft, CancellationToken cancellationToken)
+    {
+        if (draft.BankAccountIds is not { Length: > 0 } selected)
+        {
+            return;
+        }
+
+        var catalog = await _catalogService.GetOfferCatalogAsync(
+            draft.CustomerId,
+            draft.CreatedByUserId,
+            cancellationToken);
+        var active = catalog.BankAccounts.Select(account => account.Id).ToHashSet();
+        var kept = selected.Where(active.Contains).ToArray();
+
+        // Null means "choose again", so a version never ends up with no bank by accident.
+        draft.BankAccountIds = kept.Length > 0 ? kept : null;
+    }
+
     private async Task<OfferCatalog> LoadCatalogForReadAsync(
         Offer offer,
         CancellationToken cancellationToken)
@@ -903,23 +923,42 @@ public class OfferService : IOfferService
             ?? offer.PaymentTerm;
 
         // Read paths never mutate offer.BankAccountIds and never reject deactivated/deleted banks.
+        catalog.BankAccounts = BanksForRead(offer, catalog);
+
+        return catalog;
+    }
+
+    // A draft shows only active accounts. Once an offer is issued, an account it was issued with
+    // stays on it after that account is deactivated.
+    private static List<BankAccount> BanksForRead(Offer offer, OfferCatalog catalog)
+    {
+        IEnumerable<BankAccount> banks = catalog.BankAccounts;
+        var issued = offer.Status != OfferStatus.Draft;
+
         if (offer.BankAccountIds is null)
         {
-            catalog.BankAccounts = catalog.BankAccounts
-                .Where(account => account.IsActive)
-                .OrderBy(account => account.SortOrder)
-                .ToList();
+            if (issued)
+            {
+                // Legacy offers have no selection: the stored snapshot says what was printed.
+                var printed = (ParseDocument(offer.SnapshotJson)?.BankAccounts ?? [])
+                    .Select(account => (account.AccountNumber, account.Iban))
+                    .ToHashSet();
+                banks = banks.Concat(catalog.InactiveBankAccounts
+                    .Where(account => printed.Contains((account.AccountNumber, account.Iban))));
+            }
         }
         else
         {
+            if (issued)
+            {
+                banks = banks.Concat(catalog.InactiveBankAccounts);
+            }
+
             var selected = offer.BankAccountIds.ToHashSet();
-            catalog.BankAccounts = catalog.BankAccounts
-                .Where(account => account.IsActive && selected.Contains(account.Id))
-                .OrderBy(account => account.SortOrder)
-                .ToList();
+            banks = banks.Where(account => selected.Contains(account.Id));
         }
 
-        return catalog;
+        return banks.OrderBy(account => account.SortOrder).ToList();
     }
 
     private async Task<(OfferCatalog Catalog, OfferDocumentDto Document)> BuildLiveOfferViewAsync(
