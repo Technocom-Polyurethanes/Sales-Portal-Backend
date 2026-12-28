@@ -142,16 +142,31 @@ public class OfferLineUomTests
         var (service, basics) = await SeededServiceAsync(db);
         var offer = TestFactory.AddOffer(db.Context, basics, "Loc/100/YL/AA");
 
-        var calculation = Calculate(DraftWithLines(new LineSpec("ton", 100000m)));
-        var snapshot = JsonNode.Parse(JsonSerializer.Serialize(calculation.Document, Json))!.AsObject();
-        foreach (var node in snapshot["items"]!.AsArray())
+        // A legacy line: no unit stored, stale name copies that must never be read back.
+        var line = new OfferLine
         {
-            var snapshotItem = node!.AsObject();
-            snapshotItem.Remove("uom");
-            snapshotItem.Remove("quantity");
-        }
-
-        offer.SnapshotJson = snapshot.ToJsonString(Json);
+            OfferId = offer.Id,
+            SortOrder = 1,
+            MaterialId = MaterialId,
+            MaterialCode = "STALE",
+            MaterialName = "STALE",
+            Category = "STALE",
+            RatePerKg = 100000m,
+            Uom = string.Empty,
+            QuantityKg = 3990m,
+            Amount = 399000m
+        };
+        line.Packaging.Add(new OfferLinePackaging
+        {
+            SortOrder = 1,
+            PackageTypeId = PackageTypeId,
+            PackageTypeName = "STALE",
+            PackageTypeNameAr = "STALE",
+            WeightPerPackageKg = 210m,
+            Packages = 19
+        });
+        db.Context.OfferLines.Add(line);
+        offer.SnapshotJson = "{}";
         await db.Context.SaveChangesAsync();
 
         var detail = await service.GetByIdAsync(offer.Id, CancellationToken.None);
