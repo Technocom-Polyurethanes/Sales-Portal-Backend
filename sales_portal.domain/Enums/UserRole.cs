@@ -9,6 +9,6 @@ namespace sales_portal.domain.Enums
     /// <summary>
     /// Stored as an integer. Sales keeps the value 1 that SalesUser had, so existing rows need no migration.
     /// </summary>
-    public enum UserRole { Admin = 0, Sales = 1, Accountant = 2 }
+    public enum UserRole { Admin = 0, Sales = 1, Accountant = 2, Reviewer = 3 }
 
 }

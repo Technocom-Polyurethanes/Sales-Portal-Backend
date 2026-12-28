@@ -72,6 +72,7 @@ public static class AuditEntryFactory
             return exception switch
             {
                 ValidationException or OfferValidationException => StatusCodes.Status400BadRequest,
+                ForbiddenException => StatusCodes.Status403Forbidden,
                 NotFoundException => StatusCodes.Status404NotFound,
                 ConflictException => StatusCodes.Status409Conflict,
                 UnauthorizedException or UnauthorizedAccessException => StatusCodes.Status401Unauthorized,

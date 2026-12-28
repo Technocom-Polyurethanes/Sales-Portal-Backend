@@ -23,9 +23,9 @@ public static class NotificationAudience
             [NotificationTypes.BankCreated] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
             [NotificationTypes.BankDeleted] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
             [NotificationTypes.ImportCommitted] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
-            [NotificationTypes.JobSucceeded] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
-            [NotificationTypes.JobFailed] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
-            [NotificationTypes.JobCancelled] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant],
+            [NotificationTypes.JobSucceeded] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant, UserRole.Reviewer],
+            [NotificationTypes.JobFailed] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant, UserRole.Reviewer],
+            [NotificationTypes.JobCancelled] = [UserRole.Admin, UserRole.Sales, UserRole.Accountant, UserRole.Reviewer],
             [NotificationTypes.UserCreated] = [UserRole.Admin],
             [NotificationTypes.UserDeactivated] = [UserRole.Admin],
             [NotificationTypes.UserRoleChanged] = [UserRole.Admin]

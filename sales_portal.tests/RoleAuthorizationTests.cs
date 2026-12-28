@@ -29,6 +29,7 @@ public class RoleAuthorizationTests : IClassFixture<SalesPortalApiFactory>
     [Theory]
     [InlineData("Sales")]
     [InlineData("Accountant")]
+    [InlineData("Reviewer")]
     public async Task Users_api_is_admin_only(string role)
     {
         using var client = _factory.CreateAuthenticatedClient(role: role);
@@ -195,5 +196,40 @@ public class RoleAuthorizationTests : IClassFixture<SalesPortalApiFactory>
         });
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reviewer_reads_offers_and_catalog_but_cannot_write_import_or_administer()
+    {
+        using var client = _factory.CreateAuthenticatedClient(role: "Reviewer");
+        var id = Guid.NewGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/offers")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/customers")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/materials")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/banks")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/offers", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/offers/calculate", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/offers/{id}", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"/api/offers/{id}/revise", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync($"/api/offers/{id}/status", new { status = "Issued" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/offers/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/offers/next-sequence")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/customers", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/customers/{id}", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/customers/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/materials", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/materials/{id}", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/materials/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/banks", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"/api/banks/{id}", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/banks/{id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/import/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/settings", EmptyBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/audit-logs")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/system/status")).StatusCode);
     }
 }

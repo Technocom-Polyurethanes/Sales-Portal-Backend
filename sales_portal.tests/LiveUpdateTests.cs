@@ -433,6 +433,7 @@ public class EventsEndpointTests : IClassFixture<SalesPortalApiFactory>
     [InlineData("Admin")]
     [InlineData("Sales")]
     [InlineData("Accountant")]
+    [InlineData("Reviewer")]
     public async Task Every_role_may_listen(string role)
     {
         using var client = _factory.CreateAuthenticatedClient(role: role);
