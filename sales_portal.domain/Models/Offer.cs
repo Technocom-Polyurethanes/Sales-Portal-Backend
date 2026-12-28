@@ -47,6 +47,22 @@ namespace sales_portal.domain.Models
         public string FormCode { get; set; } = "TF-06-01A";
         public OfferStatus Status { get; set; } = OfferStatus.Draft;
 
+        public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.NotSubmitted;
+        public int ContentRevision { get; set; } = 1;
+        public DateTimeOffset? SubmittedForReviewAt { get; set; }
+        public Guid? SubmittedByUserId { get; set; }
+        public User? SubmittedBy { get; set; }
+        public string? SubmittedByName { get; set; }
+        public Guid? ReviewedByUserId { get; set; }
+        public User? ReviewedBy { get; set; }
+        public string? ReviewedByName { get; set; }
+        public DateTimeOffset? ReviewedAt { get; set; }
+        public string? ReviewNotes { get; set; }
+        public DateTimeOffset? ReleasedAt { get; set; }
+        public Guid? ReleasedByUserId { get; set; }
+        public User? ReleasedBy { get; set; }
+        public string? ReleaseReason { get; set; }
+
         /// <summary>
         /// Selected bank accounts, as a PostgreSQL uuid[]. No foreign key on purpose: deleting
         /// an account in Settings must not fail because an offer used it. Legacy offers are null.

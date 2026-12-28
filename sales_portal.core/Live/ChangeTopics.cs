@@ -21,6 +21,9 @@ public static class ChangeTopics
     /// <summary>Offers, their lines, packaging and delivery batches.</summary>
     public const string Offers = "offers";
 
+    /// <summary>Document review submissions, decisions and queue updates.</summary>
+    public const string Reviews = "reviews";
+
     /// <summary>The log of committed imports.</summary>
     public const string Imports = "imports";
 
@@ -46,6 +49,7 @@ public static class ChangeTopics
         "offer_line_packagings",
         "offer_delivery_batches",
         "offer_delivery_allocations",
+        "document_reviews",
         "import_batches",
         "audit_logs",
         "background_jobs"
@@ -67,6 +71,7 @@ public static class ChangeTopics
             ["offer_line_packagings"] = Map([CacheRegions.Offers]),
             ["offer_delivery_batches"] = Map([CacheRegions.Offers]),
             ["offer_delivery_allocations"] = Map([CacheRegions.Offers]),
+            ["document_reviews"] = Map([], Reviews),
             ["import_batches"] = Map([], Imports),
             ["audit_logs"] = Map([], Audit),
             ["background_jobs"] = Map([], Jobs)

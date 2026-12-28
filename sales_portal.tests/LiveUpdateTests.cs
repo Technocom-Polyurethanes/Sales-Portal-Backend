@@ -67,7 +67,10 @@ public class LiveUpdateTests
         Assert.Empty(unknownRegions);
         Assert.Empty(unknownTopics);
 
-        Assert.Equal(16, ChangeTopics.MappedTables.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(17, ChangeTopics.MappedTables.Distinct(StringComparer.Ordinal).Count());
+        Assert.True(ChangeTopics.TryResolveTable("document_reviews", out var reviewRegions, out var reviewTopics));
+        Assert.Empty(reviewRegions);
+        Assert.Equal(new[] { ChangeTopics.Reviews }, Sorted(reviewTopics));
         Assert.True(ChangeTopics.TryResolveTable("background_jobs", out _, out var jobTopics));
         Assert.Equal(new[] { ChangeTopics.Jobs }, Sorted(jobTopics));
     }

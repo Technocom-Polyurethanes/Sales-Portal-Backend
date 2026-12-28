@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using sales_portal.domain.Enums;
 using sales_portal.domain.Models;
 
 namespace sales_portal.infrastructure.Config;
@@ -47,10 +48,26 @@ public class OfferConfiguration : IEntityTypeConfiguration<Offer>
 
         // Columns the offer list filters and sorts by.
         builder.HasIndex(o => o.Status);
+        builder.HasIndex(o => new { o.ReviewStatus, o.SubmittedForReviewAt });
         builder.HasIndex(o => o.UpdatedAt);
         builder.HasIndex(o => o.CreatedAt);
         builder.HasIndex(o => o.IssueDate);
         builder.HasIndex(o => o.SerialNumber);
+
+        builder.Property(o => o.ReviewStatus)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(ReviewStatus.NotSubmitted)
+            .IsRequired();
+
+        builder.Property(o => o.ContentRevision)
+            .HasDefaultValue(1)
+            .IsRequired();
+
+        builder.Property(o => o.SubmittedByName).HasMaxLength(150);
+        builder.Property(o => o.ReviewedByName).HasMaxLength(150);
+        builder.Property(o => o.ReviewNotes).HasMaxLength(1000);
+        builder.Property(o => o.ReleaseReason).HasMaxLength(500);
 
         // Use PostgreSQL's system column as the concurrency token.
         builder.Property<uint>("xmin")
@@ -91,6 +108,21 @@ public class OfferConfiguration : IEntityTypeConfiguration<Offer>
             .WithMany()
             .HasForeignKey(o => o.UpdatedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(o => o.SubmittedBy)
+            .WithMany()
+            .HasForeignKey(o => o.SubmittedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(o => o.ReviewedBy)
+            .WithMany()
+            .HasForeignKey(o => o.ReviewedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(o => o.ReleasedBy)
+            .WithMany()
+            .HasForeignKey(o => o.ReleasedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasMany(o => o.Lines)
             .WithOne(l => l.Offer)
