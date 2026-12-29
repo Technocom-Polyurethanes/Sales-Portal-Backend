@@ -413,6 +413,34 @@ public class ReviewWorkflowTests : IClassFixture<SalesPortalApiFactory>
         await AssertOverrideAuditExistsAsync(id);
     }
 
+    [Fact]
+    public async Task Create_and_superseded_unapproved_issue_compute_caller_permissions_accurately()
+    {
+        var seed = await SeedHttpAsync();
+        using var admin = _factory.CreateAuthenticatedClient(seed.Admin, "Admin");
+        using var sales = _factory.CreateAuthenticatedClient(seed.SalesA, "Sales");
+        using var reviewer = _factory.CreateAuthenticatedClient(seed.Reviewer, "Reviewer");
+
+        var adminCreated = await CreateOfferAsync(admin, seed);
+        Assert.True(adminCreated.GetProperty("canPrint").GetBoolean());
+
+        var salesCreated = await CreateOfferAsync(sales, seed);
+        var v1Id = salesCreated.GetProperty("id").GetGuid();
+        Assert.False(salesCreated.GetProperty("canPrint").GetBoolean());
+
+        // Issue v1 without approval as Admin, then create a newer v2 draft so v1 is no longer latest.
+        Assert.Equal(HttpStatusCode.OK, (await admin.PatchAsJsonAsync(
+            $"/api/offers/{v1Id}/status",
+            new { status = "Issued", @override = true, overrideReason = "Urgent issue" })).StatusCode);
+
+        var reviseResp = await sales.PostAsync($"/api/offers/{v1Id}/revise", null);
+        Assert.Equal(HttpStatusCode.Created, reviseResp.StatusCode);
+
+        var v1ForReviewer = await ReadJsonAsync(await reviewer.GetAsync($"/api/offers/{v1Id}"));
+        Assert.True(v1ForReviewer.GetProperty("issuedWithoutApproval").GetBoolean());
+        Assert.True(v1ForReviewer.GetProperty("canReview").GetBoolean());
+    }
+
     private async Task AssertOverrideAuditExistsAsync(Guid offerId)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));

@@ -324,11 +324,11 @@ public class UserService : IUserService
                     extensions: new Dictionary<string, object?> { ["documentCount"] = roots.Count });
             }
 
-            var actingRole = await _users.GetAll().AsNoTracking()
+            var actingActor = await _users.GetAll().AsNoTracking()
                 .Where(u => u.Id == actingUserId)
-                .Select(u => (UserRole?)u.Role)
+                .Select(u => new { u.Role, u.FullName })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (actingRole != UserRole.Admin)
+            if (actingActor?.Role != UserRole.Admin)
             {
                 throw new ForbiddenException(
                     "Only administrators can force delete a user with documents.",
@@ -348,12 +348,20 @@ public class UserService : IUserService
                 _reviews.RemoveRange(chainReviews);
             }
 
-            _audit?.AddDetail("overrideLock", "delete_user_with_documents");
-            _audit?.AddDetail("documentCount", roots.Count.ToString());
-            if (!string.IsNullOrWhiteSpace(overrideReason))
-            {
-                _audit?.AddDetail("overrideReason", overrideReason.Trim());
-            }
+            var actorName = !string.IsNullOrWhiteSpace(actingActor.FullName)
+                ? actingActor.FullName
+                : _actor?.DisplayName ?? "Admin";
+            AdminOverrideRecorder.RecordAdditional(
+                _audit,
+                _publisher,
+                actingUserId,
+                actorName,
+                "user",
+                user.Id,
+                user.Username,
+                "delete_user_with_documents",
+                overrideReason,
+                new Dictionary<string, string> { ["documentCount"] = roots.Count.ToString() });
         }
 
         if (_reviews is not null)

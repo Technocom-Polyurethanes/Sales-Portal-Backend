@@ -16,9 +16,11 @@ internal static class OfferReviewMapping
         Guid createdByUserId,
         Guid? submittedByUserId,
         Guid? callerId,
-        UserRole? callerRole)
+        UserRole? callerRole,
+        bool issuedWithoutApproval = false)
     {
-        if (!isLatestVersion || callerRole is not (UserRole.Admin or UserRole.Reviewer))
+        if ((!isLatestVersion && !issuedWithoutApproval)
+            || callerRole is not (UserRole.Admin or UserRole.Reviewer))
         {
             return false;
         }
@@ -51,7 +53,13 @@ internal static class OfferReviewMapping
         item.IsReleased = item.ReleasedAt is not null;
         item.IssuedWithoutApproval = IsIssuedWithoutApproval(item.Status, item.ReviewStatus, item.ReleasedAt);
         item.CanPrint = CanPrint(item.ReviewStatus, item.ReleasedAt, callerRole);
-        item.CanReview = CanReview(isLatestVersion, createdByUserId, submittedByUserId, callerId, callerRole);
+        item.CanReview = CanReview(
+            isLatestVersion,
+            createdByUserId,
+            submittedByUserId,
+            callerId,
+            callerRole,
+            item.IssuedWithoutApproval);
     }
 
     public static void ApplyToDetail(
@@ -79,6 +87,7 @@ internal static class OfferReviewMapping
             offer.CreatedByUserId,
             offer.SubmittedByUserId,
             callerId,
-            callerRole);
+            callerRole,
+            detail.IssuedWithoutApproval);
     }
 }

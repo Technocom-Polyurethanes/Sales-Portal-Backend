@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using sales_portal.core.Audit;
 using sales_portal.core.Services;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Models;
@@ -127,8 +128,14 @@ public class DeleteTests
         using var db = new TestDatabase();
         var basics = TestFactory.SeedBasics(db.Context);
         TestFactory.AddOffer(db.Context, basics, "Loc/0001-2026/YL/TU");
+        var audit = new AuditContext();
+        var service = new UserService(
+            new Repository<User>(db.Context),
+            new Repository<Offer>(db.Context),
+            reviews: new Repository<DocumentReview>(db.Context),
+            audit: audit);
 
-        Assert.True(await TestFactory.CreateUserService(db.Context).DeleteAsync(
+        Assert.True(await service.DeleteAsync(
             basics.User.Id,
             basics.SecondUser.Id,
             CancellationToken.None,
@@ -137,5 +144,10 @@ public class DeleteTests
 
         Assert.DoesNotContain(db.Context.Users, u => u.Id == basics.User.Id);
         Assert.Empty(db.Context.Offers);
+        var overrideAudit = Assert.Single(
+            audit.AdditionalActions,
+            a => a.Action == AuditActions.OfferAdminOverride);
+        Assert.Equal("delete_user_with_documents", overrideAudit.Details?["lock"]);
+        Assert.Equal("Employee offboarded", overrideAudit.Details?["reason"]);
     }
 }

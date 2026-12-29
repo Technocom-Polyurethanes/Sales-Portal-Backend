@@ -446,7 +446,7 @@ public class OfferService : IOfferService
                 .FirstOrDefaultAsync(cancellationToken);
             if (existingId is { } id)
             {
-                return await GetByIdAsync(id, cancellationToken)
+                return await GetByIdAsync(id, cancellationToken, currentUserId)
                     ?? throw new NotFoundException("Offer was not found after creation.");
             }
         }
@@ -548,7 +548,7 @@ public class OfferService : IOfferService
             await _offers.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             PublishCreatedAsync(offer);
-            return await GetByIdAsync(offer.Id, cancellationToken)
+            return await GetByIdAsync(offer.Id, cancellationToken, currentUserId)
                 ?? throw new NotFoundException("Offer was not found after creation.");
         }
         catch (DbUpdateException)
@@ -564,7 +564,7 @@ public class OfferService : IOfferService
                     .FirstOrDefaultAsync(cancellationToken);
                 if (existingId is { } id)
                 {
-                    return await GetByIdAsync(id, cancellationToken)
+                    return await GetByIdAsync(id, cancellationToken, currentUserId)
                         ?? throw new NotFoundException("Offer was not found after creation.");
                 }
             }
@@ -777,7 +777,7 @@ public class OfferService : IOfferService
                 .FirstOrDefaultAsync(cancellationToken);
             if (existingId is { } existing)
             {
-                return await GetByIdAsync(existing, cancellationToken)
+                return await GetByIdAsync(existing, cancellationToken, currentUserId)
                     ?? throw new NotFoundException("Offer was not found after revision.");
             }
         }
@@ -842,7 +842,7 @@ public class OfferService : IOfferService
                     .FirstOrDefaultAsync(cancellationToken);
                 if (existingId is { } existing)
                 {
-                    return await GetByIdAsync(existing, cancellationToken)
+                    return await GetByIdAsync(existing, cancellationToken, currentUserId)
                         ?? throw new NotFoundException("Offer was not found after revision.");
                 }
             }
@@ -858,7 +858,7 @@ public class OfferService : IOfferService
             revisedOffer.Reference,
             new Dictionary<string, object?> { ["version"] = revisedOffer.Version }));
 
-        return await GetByIdAsync(revisedOffer.Id, cancellationToken)
+        return await GetByIdAsync(revisedOffer.Id, cancellationToken, currentUserId)
             ?? throw new NotFoundException("Offer was not found after revision.");
     }
 
