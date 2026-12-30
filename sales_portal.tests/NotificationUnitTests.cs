@@ -14,25 +14,34 @@ namespace SalesPortal.Tests;
 public class NotificationUnitTests
 {
     [Theory]
-    [InlineData(NotificationTypes.OfferCreated, true, true, false)]
-    [InlineData(NotificationTypes.OfferRevised, true, true, false)]
-    [InlineData(NotificationTypes.OfferStatusChanged, true, true, true)]
-    [InlineData(NotificationTypes.OfferDeleted, true, true, true)]
-    [InlineData(NotificationTypes.CustomerCreated, true, true, true)]
-    [InlineData(NotificationTypes.CustomerDeleted, true, true, true)]
-    [InlineData(NotificationTypes.MaterialCreated, true, true, true)]
-    [InlineData(NotificationTypes.MaterialDeleted, true, true, true)]
-    [InlineData(NotificationTypes.BankCreated, true, true, true)]
-    [InlineData(NotificationTypes.BankDeleted, true, true, true)]
-    [InlineData(NotificationTypes.ImportCommitted, true, true, true)]
-    [InlineData(NotificationTypes.UserCreated, true, false, false)]
-    [InlineData(NotificationTypes.UserDeactivated, true, false, false)]
-    [InlineData(NotificationTypes.UserRoleChanged, true, false, false)]
-    public void Audience_matrix_matches_the_contract(string type, bool admin, bool sales, bool accountant)
+    [InlineData(NotificationTypes.OfferCreated, true, true, false, false)]
+    [InlineData(NotificationTypes.OfferRevised, true, true, false, false)]
+    [InlineData(NotificationTypes.OfferStatusChanged, true, true, true, false)]
+    [InlineData(NotificationTypes.OfferDeleted, true, true, true, false)]
+    [InlineData(NotificationTypes.OfferReviewSubmitted, true, false, false, true)]
+    [InlineData(NotificationTypes.OfferAdminOverride, true, false, false, true)]
+    [InlineData(NotificationTypes.OfferReviewApproved, true, false, false, false)]
+    [InlineData(NotificationTypes.OfferReviewChangesRequested, true, false, false, false)]
+    [InlineData(NotificationTypes.OfferReviewRevoked, true, false, false, false)]
+    [InlineData(NotificationTypes.CustomerCreated, true, true, true, false)]
+    [InlineData(NotificationTypes.CustomerDeleted, true, true, true, false)]
+    [InlineData(NotificationTypes.MaterialCreated, true, true, true, false)]
+    [InlineData(NotificationTypes.MaterialDeleted, true, true, true, false)]
+    [InlineData(NotificationTypes.BankCreated, true, true, true, false)]
+    [InlineData(NotificationTypes.BankDeleted, true, true, true, false)]
+    [InlineData(NotificationTypes.ImportCommitted, true, true, true, false)]
+    [InlineData(NotificationTypes.JobSucceeded, true, true, true, true)]
+    [InlineData(NotificationTypes.JobFailed, true, true, true, true)]
+    [InlineData(NotificationTypes.JobCancelled, true, true, true, true)]
+    [InlineData(NotificationTypes.UserCreated, true, false, false, false)]
+    [InlineData(NotificationTypes.UserDeactivated, true, false, false, false)]
+    [InlineData(NotificationTypes.UserRoleChanged, true, false, false, false)]
+    public void Audience_matrix_matches_the_contract(string type, bool admin, bool sales, bool accountant, bool reviewer)
     {
         Assert.Equal(admin, NotificationAudience.Receives(type, UserRole.Admin));
         Assert.Equal(sales, NotificationAudience.Receives(type, UserRole.Sales));
         Assert.Equal(accountant, NotificationAudience.Receives(type, UserRole.Accountant));
+        Assert.Equal(reviewer, NotificationAudience.Receives(type, UserRole.Reviewer));
     }
 
     [Fact]

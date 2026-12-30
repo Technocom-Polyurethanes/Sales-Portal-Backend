@@ -926,6 +926,81 @@ namespace sales_portal.infrastructure.Migrations
                     b.ToTable("customers", (string)null);
                 });
 
+            modelBuilder.Entity("sales_portal.domain.Models.DocumentReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<int>("ContentRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("content_revision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("RootId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("root_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_reviews");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_document_reviews_actor_user_id");
+
+                    b.HasIndex("DocumentType", "RootId", "CreatedAt")
+                        .HasDatabaseName("ix_document_reviews_document_type_root_id_created_at");
+
+                    b.ToTable("document_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_document_reviews_action", "action IN ('submitted','withdrawn','approved','changes_requested','revoked','invalidated')");
+
+                            t.HasCheckConstraint("ck_document_reviews_document_type", "document_type IN ('offer','purchase_order')");
+                        });
+                });
+
             modelBuilder.Entity("sales_portal.domain.Models.DocumentSequence", b =>
                 {
                     b.Property<string>("DocumentKind")
@@ -1189,6 +1264,12 @@ namespace sales_portal.infrastructure.Migrations
                         .HasColumnType("uuid[]")
                         .HasColumnName("bank_account_ids");
 
+                    b.Property<int>("ContentRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("content_revision");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1298,6 +1379,45 @@ namespace sales_portal.infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("reference");
 
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_user_id");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("review_notes");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("NotSubmitted")
+                        .HasColumnName("review_status");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<string>("ReviewedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("reviewed_by_name");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
                     b.Property<Guid>("RootOfferId")
                         .HasColumnType("uuid")
                         .HasColumnName("root_offer_id");
@@ -1320,6 +1440,19 @@ namespace sales_portal.infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("submitted_by_name");
+
+                    b.Property<Guid?>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<DateTimeOffset?>("SubmittedForReviewAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_for_review_at");
 
                     b.Property<decimal>("Subtotal")
                         .HasColumnType("decimal(18,2)")
@@ -1392,17 +1525,29 @@ namespace sales_portal.infrastructure.Migrations
                     b.HasIndex("Reference")
                         .HasDatabaseName("ix_offers_reference");
 
+                    b.HasIndex("ReleasedByUserId")
+                        .HasDatabaseName("ix_offers_released_by_user_id");
+
+                    b.HasIndex("ReviewedByUserId")
+                        .HasDatabaseName("ix_offers_reviewed_by_user_id");
+
                     b.HasIndex("SerialNumber")
                         .HasDatabaseName("ix_offers_serial_number");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_offers_status");
 
+                    b.HasIndex("SubmittedByUserId")
+                        .HasDatabaseName("ix_offers_submitted_by_user_id");
+
                     b.HasIndex("UpdatedAt")
                         .HasDatabaseName("ix_offers_updated_at");
 
                     b.HasIndex("UpdatedByUserId")
                         .HasDatabaseName("ix_offers_updated_by_user_id");
+
+                    b.HasIndex("ReviewStatus", "SubmittedForReviewAt")
+                        .HasDatabaseName("ix_offers_review_status_submitted_for_review_at");
 
                     b.HasIndex("RootOfferId", "Version")
                         .IsUnique()
@@ -1964,6 +2109,17 @@ namespace sales_portal.infrastructure.Migrations
                     b.Navigation("DefaultPaymentTerm");
                 });
 
+            modelBuilder.Entity("sales_portal.domain.Models.DocumentReview", b =>
+                {
+                    b.HasOne("sales_portal.domain.Models.User", "ActorUser")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_document_reviews_users_actor_user_id");
+
+                    b.Navigation("ActorUser");
+                });
+
             modelBuilder.Entity("sales_portal.domain.Models.Material", b =>
                 {
                     b.HasOne("sales_portal.domain.Models.PackageType", "DefaultPackageType")
@@ -2018,6 +2174,24 @@ namespace sales_portal.infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_offers_payment_terms_payment_term_id");
 
+                    b.HasOne("sales_portal.domain.Models.User", "ReleasedBy")
+                        .WithMany()
+                        .HasForeignKey("ReleasedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_offers_users_released_by_user_id");
+
+                    b.HasOne("sales_portal.domain.Models.User", "ReviewedBy")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_offers_users_reviewed_by_user_id");
+
+                    b.HasOne("sales_portal.domain.Models.User", "SubmittedBy")
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_offers_users_submitted_by_user_id");
+
                     b.HasOne("sales_portal.domain.Models.User", "UpdatedBy")
                         .WithMany()
                         .HasForeignKey("UpdatedByUserId")
@@ -2031,6 +2205,12 @@ namespace sales_portal.infrastructure.Migrations
                     b.Navigation("ParentOffer");
 
                     b.Navigation("PaymentTerm");
+
+                    b.Navigation("ReleasedBy");
+
+                    b.Navigation("ReviewedBy");
+
+                    b.Navigation("SubmittedBy");
 
                     b.Navigation("UpdatedBy");
                 });

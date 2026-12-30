@@ -71,6 +71,9 @@ public class NotificationEmissionTests
             ]
         });
         var created = await service.CreateAsync(draft, basics.User.Id, CancellationToken.None);
+        var storedOffer = db.Context.Offers.Single(o => o.Id == created.Id);
+        storedOffer.ReviewStatus = ReviewStatus.Approved;
+        await db.Context.SaveChangesAsync();
         publisher.Events.Clear();
 
         await service.UpdateStatusAsync(
@@ -121,6 +124,64 @@ public class NotificationEmissionTests
         Assert.Equal(NotificationTypes.OfferDeleted, notification.Type);
         Assert.Null(notification.EntityId);
         Assert.Equal(created.Reference, notification.EntityLabel);
+    }
+
+    [Fact]
+    public async Task Review_submit_and_decisions_emit_expected_notifications_and_recipients()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        var sales = new User { Username = "sales-rev", FullName = "Sales Rep", Initials = "SR", PasswordHash = "x", Role = UserRole.Sales };
+        var reviewer = new User { Username = "rev-user", FullName = "Reviewer Rep", Initials = "RR", PasswordHash = "x", Role = UserRole.Reviewer };
+        var (materialId, packageTypeId) = AddIssueLine(db);
+        db.Context.AddRange(sales, reviewer);
+        await db.Context.SaveChangesAsync();
+
+        var publisher = new RecordingPublisher();
+        var offerService = TestFactory.CreateOfferService(db.Context, Actor(sales), publisher);
+        var reviewService = TestFactory.CreateReviewService(db.Context, Actor(sales), publisher);
+
+        var draft = Draft(basics);
+        draft.Lines.Add(new OfferDraftLineDto
+        {
+            MaterialId = materialId,
+            RatePerKg = 10m,
+            Packaging = [new OfferDraftPackagingDto { PackageTypeId = packageTypeId, WeightPerPackageKg = 100m, Packages = 1 }]
+        });
+        var created = await offerService.CreateAsync(draft, sales.Id, CancellationToken.None);
+        publisher.Events.Clear();
+
+        await reviewService.SubmitOfferAsync(created.Id, created.ContentRevision, sales.Id, CancellationToken.None);
+        var submitNotif = Assert.Single(publisher.Events);
+        Assert.Equal(NotificationTypes.OfferReviewSubmitted, submitNotif.Type);
+        Assert.Null(submitNotif.RecipientUserIds);
+        publisher.Events.Clear();
+
+        await reviewService.ReviewOfferAsync(
+            created.Id,
+            new ReviewDecisionRequestDto { Decision = ReviewDecision.RequestChanges, Note = "Fix qty", ContentRevision = created.ContentRevision },
+            reviewer.Id,
+            CancellationToken.None);
+        var changesNotif = Assert.Single(publisher.Events);
+        Assert.Equal(NotificationTypes.OfferReviewChangesRequested, changesNotif.Type);
+        Assert.Equal("Fix qty", changesNotif.Meta!["note"]);
+        Assert.Contains(sales.Id, changesNotif.RecipientUserIds!);
+        Assert.Contains(basics.User.Id, changesNotif.RecipientUserIds!);
+        Assert.DoesNotContain(reviewer.Id, changesNotif.RecipientUserIds!);
+        publisher.Events.Clear();
+
+        await reviewService.SubmitOfferAsync(created.Id, created.ContentRevision, sales.Id, CancellationToken.None);
+        publisher.Events.Clear();
+
+        await reviewService.ReviewOfferAsync(
+            created.Id,
+            new ReviewDecisionRequestDto { Decision = ReviewDecision.Approve, ContentRevision = created.ContentRevision },
+            reviewer.Id,
+            CancellationToken.None);
+        var approveNotif = Assert.Single(publisher.Events);
+        Assert.Equal(NotificationTypes.OfferReviewApproved, approveNotif.Type);
+        Assert.Contains(sales.Id, approveNotif.RecipientUserIds!);
+        Assert.DoesNotContain(reviewer.Id, approveNotif.RecipientUserIds!);
     }
 
     [Fact]

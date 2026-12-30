@@ -38,6 +38,21 @@ public class OfferDetailDto
     public string FormCode { get; set; } = string.Empty;
     public OfferStatus Status { get; set; }
 
+    public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.NotSubmitted;
+    public int ContentRevision { get; set; } = 1;
+    public string? ReviewedByName { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? ReviewNotes { get; set; }
+    public string? SubmittedByName { get; set; }
+    public DateTimeOffset? SubmittedForReviewAt { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+    public string? ReleasedByName { get; set; }
+    public string? ReleaseReason { get; set; }
+    public bool IsReleased { get; set; }
+    public bool IssuedWithoutApproval { get; set; }
+    public bool CanPrint { get; set; }
+    public bool CanReview { get; set; }
+
     /// <summary>Selected bank accounts; null for offers saved before per-offer selection existed.</summary>
     public Guid[]? BankAccountIds { get; set; }
     public decimal Subtotal { get; set; }

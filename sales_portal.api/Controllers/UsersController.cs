@@ -87,14 +87,16 @@ public class UsersController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteUser(
         Guid id,
-        CancellationToken cancellationToken)
+        [FromQuery] bool @override = false,
+        [FromQuery] string? overrideReason = null,
+        CancellationToken cancellationToken = default)
     {
         var actingUserId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed)
             ? parsed
             : Guid.Empty;
         var user = await _userService.GetByIdAsync(id, cancellationToken);
         _audit.SetEntity("user", id, user?.Username);
-        return await _userService.DeleteAsync(id, actingUserId, cancellationToken)
+        return await _userService.DeleteAsync(id, actingUserId, cancellationToken, @override, overrideReason)
             ? NoContent()
             : NotFound();
     }

@@ -151,6 +151,24 @@ public class AuditUnitTests
     }
 
     [Fact]
+    public void Thrown_forbidden_errors_keep_the_403_status_the_client_receives()
+    {
+        var actor = new FakeActor(Guid.NewGuid(), "Kero A.");
+        var entry = AuditEntryFactory.Create(
+            CreateHttpContext(actor, "Sales"),
+            "offer.status_changed",
+            "POST",
+            "/api/offers/{id}/print",
+            actor,
+            new AuditContext(),
+            null,
+            new ForbiddenException("Review required.", "review.required"));
+
+        Assert.Equal("failure", entry.Outcome);
+        Assert.Equal(403, entry.StatusCode);
+    }
+
+    [Fact]
     public void Anonymous_failed_login_never_stores_request_credentials()
     {
         var entry = AuditEntryFactory.Create(
@@ -224,6 +242,21 @@ public class AuditUnitTests
         }
 
         Assert.Empty(missing);
+    }
+
+    [Theory]
+    [InlineData(AuditActions.OfferSubmittedForReview)]
+    [InlineData(AuditActions.OfferReviewWithdrawn)]
+    [InlineData(AuditActions.OfferReviewApproved)]
+    [InlineData(AuditActions.OfferReviewChangesRequested)]
+    [InlineData(AuditActions.OfferReviewRevoked)]
+    [InlineData(AuditActions.OfferPrinted)]
+    [InlineData(AuditActions.OfferAdminOverride)]
+    public void Offer_review_and_print_audit_actions_have_descriptions_and_offers_category(string action)
+    {
+        Assert.Contains(action, AuditActions.All);
+        Assert.Equal("offers", AuditActions.CategoryFor(action));
+        Assert.False(string.IsNullOrWhiteSpace(AuditActions.DescriptionFor(action)));
     }
 
     private static HttpContext CreateHttpContext(ICurrentActor? actor, string? role)

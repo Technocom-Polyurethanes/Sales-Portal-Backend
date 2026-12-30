@@ -67,13 +67,42 @@ public class ExceptionHandlingMiddleware
                 "Not Found",
                 exception.Message);
         }
+        catch (ForbiddenException exception)
+        {
+            await WriteProblemAsync(
+                context,
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                exception.Message,
+                extensions: exception.Code is not null
+                    ? new Dictionary<string, object?> { ["code"] = exception.Code }
+                    : null);
+        }
         catch (ConflictException exception)
         {
+            Dictionary<string, object?>? extensions = null;
+            if (exception.Code is not null || exception.Extensions is { Count: > 0 })
+            {
+                extensions = new Dictionary<string, object?>();
+                if (exception.Extensions is not null)
+                {
+                    foreach (var (key, value) in exception.Extensions)
+                    {
+                        extensions[key] = value;
+                    }
+                }
+                if (exception.Code is not null)
+                {
+                    extensions["code"] = exception.Code;
+                }
+            }
+
             await WriteProblemAsync(
                 context,
                 StatusCodes.Status409Conflict,
                 "Conflict",
-                exception.Message);
+                exception.Message,
+                extensions: extensions);
         }
         catch (QueueFullException exception)
         {

@@ -28,19 +28,22 @@ Every user has exactly one role, returned as `role` by `POST /api/auth/login` an
 token), so a role change or a deactivation applies immediately; a token of a deactivated
 or deleted user returns `401`. A role the user lacks returns `403` ProblemDetails.
 
-| Capability | Admin | Sales | Accountant |
-| --- | :---: | :---: | :---: |
-| View offers, customers (with history), materials, bank accounts | yes | yes | yes |
-| Create, edit, revise and change the status of offers | yes | yes | read only |
-| Create a customer, material or bank account | yes | yes | yes |
-| Edit an existing customer, material or bank account | yes | no | yes |
-| Delete a customer, material or bank account | yes | yes | yes |
-| Delete an offer | yes | yes | no |
-| Data import (templates, preview, commit, history) | yes | no | yes |
-| Company settings (`PUT /api/settings`) | yes | no | no |
-| Users (`/api/users`) | yes | no | no |
-| System status (`/api/system/status`) | yes | no | no |
-| Audit log (`/api/audit-logs`) | yes | no | no |
+| Capability | Admin | Sales | Accountant | Reviewer |
+| --- | :---: | :---: | :---: | :---: |
+| View offers, customers (with history), materials, bank accounts | yes | yes | yes | yes |
+| Create, edit, revise and change the status of offers | yes | yes | read only | read only |
+| Review queue (`/api/reviews/*`) | yes | own only | no | yes |
+| Approve, request changes, or revoke document reviews (`ReviewAct`) | yes | no | no | yes |
+| Admin workflow overrides & print release (`AdminOverride`) | yes | no | no | no |
+| Create a customer, material or bank account | yes | yes | yes | no |
+| Edit an existing customer, material or bank account | yes | no | yes | no |
+| Delete a customer, material or bank account | yes | yes | yes | no |
+| Delete an offer | yes | yes | no | no |
+| Data import (templates, preview, commit, history) | yes | no | yes | no |
+| Company settings (`PUT /api/settings`) | yes | no | no | no |
+| Users (`/api/users`) | yes | no | no | no |
+| System status (`/api/system/status`) | yes | no | no | no |
+| Audit log (`/api/audit-logs`) | yes | no | no | no |
 
 The matrix lives in one file, `sales_portal.api/Authorization/Policies.cs`.
 

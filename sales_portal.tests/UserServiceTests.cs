@@ -247,4 +247,19 @@ public class UserServiceTests
         Assert.Single(secondPage.Items);
         Assert.Equal(2, secondPage.TotalPages);
     }
+
+    [Fact]
+    public async Task Create_and_update_supports_reviewer_role()
+    {
+        using var db = new TestDatabase();
+        var service = CreateService(db);
+        var admin = AddUser(db, "admin", UserRole.Admin);
+
+        var created = await service.CreateAsync(NewUser("reviewer1", UserRole.Reviewer), CancellationToken.None);
+        Assert.Equal(UserRole.Reviewer, created.Role);
+
+        var sales = await service.CreateAsync(NewUser("sales1", UserRole.Sales), CancellationToken.None);
+        var promoted = await service.UpdateAsync(sales.Id, UpdateFor(db.Context.Users.Single(u => u.Id == sales.Id), UserRole.Reviewer), admin.Id, CancellationToken.None);
+        Assert.Equal(UserRole.Reviewer, promoted.Role);
+    }
 }

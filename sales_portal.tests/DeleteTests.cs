@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using sales_portal.core.Audit;
 using sales_portal.core.Services;
 using sales_portal.domain.Enums;
 using sales_portal.domain.Models;
@@ -104,18 +105,49 @@ public class DeleteTests
     }
 
     [Fact]
-    public async Task Deleting_a_user_removes_the_offers_they_created()
+    public async Task Deleting_a_user_with_offers_is_blocked_without_override()
     {
         using var db = new TestDatabase();
         var basics = TestFactory.SeedBasics(db.Context);
         var offer = TestFactory.AddOffer(db.Context, basics, "Loc/0001-2026/YL/TU");
 
-        Assert.True(await new UserService(
+        var error = await Assert.ThrowsAsync<sales_portal.core.Exceptions.ConflictException>(() =>
+            new UserService(
+                new Repository<User>(db.Context),
+                new Repository<Offer>(db.Context)).DeleteAsync(
+                    basics.User.Id, basics.SecondUser.Id, CancellationToken.None));
+
+        Assert.Equal("user.has_documents", error.Code);
+        Assert.Contains(db.Context.Users, u => u.Id == basics.User.Id);
+        Assert.Contains(db.Context.Offers, o => o.Id == offer.Id);
+    }
+
+    [Fact]
+    public async Task Admin_override_can_force_delete_a_user_with_offers()
+    {
+        using var db = new TestDatabase();
+        var basics = TestFactory.SeedBasics(db.Context);
+        TestFactory.AddOffer(db.Context, basics, "Loc/0001-2026/YL/TU");
+        var audit = new AuditContext();
+        var service = new UserService(
             new Repository<User>(db.Context),
-            new Repository<Offer>(db.Context)).DeleteAsync(
-                basics.User.Id, basics.SecondUser.Id, CancellationToken.None));
+            new Repository<Offer>(db.Context),
+            reviews: new Repository<DocumentReview>(db.Context),
+            audit: audit);
+
+        Assert.True(await service.DeleteAsync(
+            basics.User.Id,
+            basics.SecondUser.Id,
+            CancellationToken.None,
+            adminOverride: true,
+            overrideReason: "Employee offboarded"));
 
         Assert.DoesNotContain(db.Context.Users, u => u.Id == basics.User.Id);
         Assert.Empty(db.Context.Offers);
+        var overrideAudit = Assert.Single(
+            audit.AdditionalActions,
+            a => a.Action == AuditActions.OfferAdminOverride);
+        Assert.Equal("delete_user_with_documents", overrideAudit.Details?["lock"]);
+        Assert.Equal("Employee offboarded", overrideAudit.Details?["reason"]);
     }
 }

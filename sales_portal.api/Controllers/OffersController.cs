@@ -16,11 +16,16 @@ namespace sales_portal.api.Controllers;
 public class OffersController : ControllerBase
 {
     private readonly IOfferService _offerService;
+    private readonly IReviewService _reviewService;
     private readonly IAuditContext _audit;
 
-    public OffersController(IOfferService offerService, IAuditContext audit)
+    public OffersController(
+        IOfferService offerService,
+        IReviewService reviewService,
+        IAuditContext audit)
     {
         _offerService = offerService;
+        _reviewService = reviewService;
         _audit = audit;
     }
 
@@ -40,7 +45,7 @@ public class OffersController : ControllerBase
         [FromQuery] OfferQueryParamsDto query,
         CancellationToken cancellationToken)
     {
-        return Ok(await _offerService.GetListAsync(query, cancellationToken));
+        return Ok(await _offerService.GetListAsync(query, cancellationToken, CurrentUserId()));
     }
 
     [HttpGet("next-sequence")]
@@ -67,7 +72,7 @@ public class OffersController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        return Ok(await _offerService.GetVersionsAsync(id, cancellationToken));
+        return Ok(await _offerService.GetVersionsAsync(id, cancellationToken, CurrentUserId()));
     }
 
     [HttpGet("{id:guid}")]
@@ -75,7 +80,7 @@ public class OffersController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var offer = await _offerService.GetByIdAsync(id, cancellationToken);
+        var offer = await _offerService.GetByIdAsync(id, cancellationToken, CurrentUserId());
         return offer == null ? NotFound() : Ok(offer);
     }
 
@@ -85,7 +90,7 @@ public class OffersController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var document = await _offerService.GetDocumentAsync(id, cancellationToken);
+        var document = await _offerService.GetDocumentAsync(id, cancellationToken, CurrentUserId());
         if (document is not null) _audit.SetEntity("offer", id, document.Metadata.Reference);
         return document == null ? NotFound() : Ok(document);
     }
@@ -194,11 +199,105 @@ public class OffersController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var offer = await _offerService.GetByIdAsync(id, cancellationToken);
+        var offer = await _offerService.GetByIdAsync(id, cancellationToken, CurrentUserId());
         _audit.SetEntity("offer", id, offer?.Reference);
         return await _offerService.DeleteAsync(id, cancellationToken)
             ? NoContent()
             : NotFound();
+    }
+
+    [Audit(AuditActions.OfferSubmittedForReview)]
+    [HttpPost("{id:guid}/submit-review")]
+    [Authorize(Policy = Policies.OffersWrite)]
+    public async Task<ActionResult<OfferDetailDto>> SubmitReview(
+        Guid id,
+        [FromBody] SubmitReviewRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.SubmitOfferAsync(id, request.ContentRevision, userId.Value, cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferReviewWithdrawn)]
+    [HttpPost("{id:guid}/withdraw-review")]
+    [Authorize(Policy = Policies.OffersWrite)]
+    public async Task<ActionResult<OfferDetailDto>> WithdrawReview(
+        Guid id,
+        [FromBody] WithdrawReviewRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.WithdrawOfferAsync(id, request.ContentRevision, userId.Value, cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferReviewApproved)]
+    [HttpPost("{id:guid}/review")]
+    [Authorize(Policy = Policies.ReviewAct)]
+    public async Task<ActionResult<OfferDetailDto>> ReviewOffer(
+        Guid id,
+        [FromBody] ReviewDecisionRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.ReviewOfferAsync(id, request, userId.Value, cancellationToken));
+    }
+
+    [HttpGet("{id:guid}/reviews")]
+    public async Task<ActionResult<IReadOnlyList<DocumentReviewDto>>> GetOfferReviews(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _reviewService.GetOfferReviewsAsync(id, cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferPrinted)]
+    [HttpPost("{id:guid}/print")]
+    public async Task<ActionResult<PrintOfferResponseDto>> PrintOffer(
+        Guid id,
+        [FromBody] PrintOfferRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.AuthorizeOfferPrintAsync(
+            id,
+            request ?? new PrintOfferRequestDto(),
+            userId.Value,
+            cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferAdminOverride)]
+    [HttpPost("{id:guid}/release")]
+    [Authorize(Policy = Policies.AdminOverride)]
+    public async Task<ActionResult<OfferDetailDto>> ReleaseOffer(
+        Guid id,
+        [FromBody] ReleaseOfferRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.ReleaseOfferAsync(id, request?.Reason, userId.Value, cancellationToken));
+    }
+
+    [Audit(AuditActions.OfferAdminOverride)]
+    [HttpDelete("{id:guid}/release")]
+    [Authorize(Policy = Policies.AdminOverride)]
+    public async Task<ActionResult<OfferDetailDto>> WithdrawOfferRelease(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await _reviewService.WithdrawOfferReleaseAsync(id, userId.Value, cancellationToken));
     }
 
     private Guid? CurrentUserId()

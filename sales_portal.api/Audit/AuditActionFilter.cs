@@ -100,6 +100,41 @@ public sealed class AuditActionFilter : IAsyncActionFilter
             failure,
             context.RouteData.Values,
             facts));
+
+        if (failure is null && audit.AdditionalActions.Count > 0)
+        {
+            foreach (var extra in audit.AdditionalActions)
+            {
+                var extraAudit = new AuditContext();
+                if (!string.IsNullOrWhiteSpace(audit.EntityType))
+                {
+                    extraAudit.SetEntity(audit.EntityType, audit.EntityId, audit.EntityLabel);
+                }
+                if (!string.IsNullOrWhiteSpace(extra.Description))
+                {
+                    extraAudit.SetDescription(extra.Description);
+                }
+                if (extra.Details is not null)
+                {
+                    foreach (var (key, value) in extra.Details)
+                    {
+                        extraAudit.AddDetail(key, value);
+                    }
+                }
+
+                writer.Enqueue(AuditEntryFactory.Create(
+                    http,
+                    extra.Action,
+                    http.Request.Method,
+                    http.Request.Path.Value ?? string.Empty,
+                    actor,
+                    extraAudit,
+                    result,
+                    null,
+                    context.RouteData.Values,
+                    facts));
+            }
+        }
     }
 
     private sealed class AnonymousActor : ICurrentActor

@@ -5,6 +5,7 @@ using sales_portal.core.DTOs;
 using sales_portal.core.Exceptions;
 using sales_portal.core.IService;
 using sales_portal.core.Notifications;
+using sales_portal.domain.Enums;
 using sales_portal.domain.Interfaces;
 using sales_portal.domain.Models;
 
@@ -20,6 +21,7 @@ public class CustomerService : ICustomerService
 
     private readonly IRepository<Customer> _customers;
     private readonly IRepository<Offer> _offers;
+    private readonly IRepository<User>? _users;
     private readonly IReferenceDataCache _cache;
     private readonly ICurrentActor? _actor;
     private readonly INotificationPublisher? _publisher;
@@ -29,10 +31,12 @@ public class CustomerService : ICustomerService
         IRepository<Offer> offers,
         IReferenceDataCache? cache = null,
         ICurrentActor? actor = null,
-        INotificationPublisher? publisher = null)
+        INotificationPublisher? publisher = null,
+        IRepository<User>? users = null)
     {
         _customers = customers;
         _offers = offers;
+        _users = users;
         _cache = cache ?? NoReferenceDataCache.Instance;
         _actor = actor;
         _publisher = publisher;
@@ -188,37 +192,73 @@ public class CustomerService : ICustomerService
                 other.RootOfferId == o.RootOfferId && other.Version > o.Version));
 
         var totalCount = await latestQuery.CountAsync(cancellationToken);
-        var items = await latestQuery
+        var rows = await latestQuery
             .OrderByDisplayedId()
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
-            .Select(o => new OfferListItemDto
+            .Select(o => new
             {
-                Id = o.Id,
-                Reference = o.Reference,
-                OfferType = o.OfferType,
-                SerialNumber = o.SerialNumber,
-                SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
-                Version = o.Version,
-                CustomerId = o.CustomerId,
-                CustomerName = o.Customer.Name,
-                CustomerNameAr = o.Customer.NameAr,
-                IssueDate = o.IssueDate,
-                DueDate = o.DueDate,
-                Currency = o.Currency,
-                Status = o.Status,
-                Total = o.Total,
-                CreatedByName = o.CreatedBy.FullName,
-                CreatedAt = o.CreatedAt,
-                UpdatedAt = o.UpdatedAt,
-                RootOfferId = o.RootOfferId,
-                LastModifiedByName = o.UpdatedBy != null
-                    ? o.UpdatedBy.FullName
-                    : o.CreatedBy.FullName,
-                LastModifiedAt = o.UpdatedAt,
-                ParentOfferId = o.ParentOfferId
+                o.CreatedByUserId,
+                o.SubmittedByUserId,
+                Item = new OfferListItemDto
+                {
+                    Id = o.Id,
+                    Reference = o.Reference,
+                    OfferType = o.OfferType,
+                    SerialNumber = o.SerialNumber,
+                    SequenceYear = o.SequenceYear > 0 ? o.SequenceYear : o.IssueDate.Year,
+                    Version = o.Version,
+                    CustomerId = o.CustomerId,
+                    CustomerName = o.Customer.Name,
+                    CustomerNameAr = o.Customer.NameAr,
+                    IssueDate = o.IssueDate,
+                    DueDate = o.DueDate,
+                    Currency = o.Currency,
+                    Status = o.Status,
+                    ReviewStatus = o.ReviewStatus,
+                    ContentRevision = o.ContentRevision,
+                    ReviewedByName = o.ReviewedBy != null ? o.ReviewedBy.FullName : o.ReviewedByName,
+                    ReviewedAt = o.ReviewedAt,
+                    ReviewNotes = o.ReviewNotes,
+                    SubmittedByName = o.SubmittedBy != null ? o.SubmittedBy.FullName : o.SubmittedByName,
+                    SubmittedForReviewAt = o.SubmittedForReviewAt,
+                    ReleasedAt = o.ReleasedAt,
+                    ReleasedByName = o.ReleasedBy != null ? o.ReleasedBy.FullName : null,
+                    ReleaseReason = o.ReleaseReason,
+                    Total = o.Total,
+                    CreatedByName = o.CreatedBy.FullName,
+                    CreatedAt = o.CreatedAt,
+                    UpdatedAt = o.UpdatedAt,
+                    RootOfferId = o.RootOfferId,
+                    LastModifiedByName = o.UpdatedBy != null
+                        ? o.UpdatedBy.FullName
+                        : o.CreatedBy.FullName,
+                    LastModifiedAt = o.UpdatedAt,
+                    ParentOfferId = o.ParentOfferId
+                }
             })
             .ToListAsync(cancellationToken);
+
+        UserRole? callerRole = null;
+        if (_actor?.UserId is { } callerId && _users is not null)
+        {
+            callerRole = await _users.GetAll().AsNoTracking()
+                .Where(u => u.Id == callerId)
+                .Select(u => (UserRole?)u.Role)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var items = rows.Select(row =>
+        {
+            OfferReviewMapping.ApplyToListItem(
+                row.Item,
+                row.CreatedByUserId,
+                row.SubmittedByUserId,
+                isLatestVersion: true,
+                _actor?.UserId,
+                callerRole);
+            return row.Item;
+        }).ToList();
 
         // One grouped query for the page instead of a correlated count per row.
         var rootIds = items.Select(item => item.RootOfferId).Distinct().ToList();

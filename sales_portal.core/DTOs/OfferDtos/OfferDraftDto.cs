@@ -47,6 +47,8 @@ public class OfferDraftDto
     public bool OtherTaxEnabled { get; set; }
     public string? OtherTaxName { get; set; }
     public decimal OtherTaxPercent { get; set; }
+    public bool Override { get; set; }
+    public string? OverrideReason { get; set; }
 
     public List<OfferDraftLineDto> Lines { get; set; } = new();
     public List<OfferDraftDeliveryBatchDto> DeliveryBatches { get; set; } = new();

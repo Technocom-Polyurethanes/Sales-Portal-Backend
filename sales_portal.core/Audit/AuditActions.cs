@@ -12,6 +12,13 @@ public static class AuditActions
     public const string OfferStatusChanged = "offer.status_changed";
     public const string OfferDeleted = "offer.deleted";
     public const string OfferDocumentOpened = "offer.document_opened";
+    public const string OfferSubmittedForReview = "offer.submitted_for_review";
+    public const string OfferReviewWithdrawn = "offer.review_withdrawn";
+    public const string OfferReviewApproved = "offer.review_approved";
+    public const string OfferReviewChangesRequested = "offer.review_changes_requested";
+    public const string OfferReviewRevoked = "offer.review_revoked";
+    public const string OfferPrinted = "offer.printed";
+    public const string OfferAdminOverride = "offer.admin_override";
     public const string CustomerCreated = "customer.created";
     public const string CustomerUpdated = "customer.updated";
     public const string CustomerDeleted = "customer.deleted";
@@ -42,6 +49,8 @@ public static class AuditActions
     [
         Login, LoginFailed, PasswordChanged,
         OfferCreated, OfferUpdated, OfferRevised, OfferStatusChanged, OfferDeleted, OfferDocumentOpened,
+        OfferSubmittedForReview, OfferReviewWithdrawn, OfferReviewApproved, OfferReviewChangesRequested,
+        OfferReviewRevoked, OfferPrinted, OfferAdminOverride,
         CustomerCreated, CustomerUpdated, CustomerDeleted,
         MaterialCreated, MaterialUpdated, MaterialDeleted,
         BankCreated, BankUpdated, BankDeleted,
@@ -64,6 +73,13 @@ public static class AuditActions
         [OfferStatusChanged] = "Changed offer status",
         [OfferDeleted] = "Deleted offer",
         [OfferDocumentOpened] = "Opened the proforma document",
+        [OfferSubmittedForReview] = "Submitted offer for review",
+        [OfferReviewWithdrawn] = "Withdrew offer review submission",
+        [OfferReviewApproved] = "Approved offer review",
+        [OfferReviewChangesRequested] = "Requested changes on offer",
+        [OfferReviewRevoked] = "Revoked offer approval",
+        [OfferPrinted] = "Printed offer document",
+        [OfferAdminOverride] = "Overrode offer workflow lock",
         [CustomerCreated] = "Created customer",
         [CustomerUpdated] = "Updated customer",
         [CustomerDeleted] = "Deleted customer",

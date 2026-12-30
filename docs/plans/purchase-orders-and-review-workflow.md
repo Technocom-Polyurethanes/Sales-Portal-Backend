@@ -630,8 +630,8 @@ versions apart in the portal. Version 2 is not reviewed just because version 1 w
 
 | Review state | Badge (EN / AR) |
 | --- | --- |
-| `NotSubmitted` | Draft, not submitted / مسودة لم تُرسل للمراجعة |
-| `PendingReview` | Awaiting review / في انتظار المراجعة |
+| `NotSubmitted` | Not submitted / لم تُرسل |
+| `PendingReview` | Pending / قيد المراجعة |
 | `ChangesRequested` | Changes requested / مطلوب تعديلات |
 | `Approved` | Approved / تمت الموافقة |
 | `Exempt` | Issued before review / صدر قبل نظام المراجعة |
@@ -790,51 +790,51 @@ Each task names its repo, the **subagent** and **skills** to load, files, steps 
   - Files: `docs/API.md`, `docs/DEPLOYMENT.md`.
   - Steps: document in `docs/API.md` that numbering is per `document_kind` and year, the four prefixes and that every version keeps its reference, and that offers and POs do not share numbers; back up; set `Database__AutoMigrate=true`; release backend then frontend; check the `offer` rows of `document_sequences` against the latest offer number.
   - Verify: `GET /api/offers/next-sequence?offerType=Loc&issueDate=2027-01-01` returns 1; a 2026 date returns the previous maximum + 1; `docs/API.md` describes separate offer and PO counters.
-- [ ] **P0-BE-04** · Backend · `security-auditor` · `senior-security`
+- [x] **P0-BE-04** · Backend · `security-auditor` · `senior-security`
   - Files: `domain/Enums/UserRole.cs`, `api/Authorization/Policies.cs`, `core/Notifications/NotificationAudience.cs`, `core/Exceptions/` (new `ForbiddenException`), `api/Middleware/ExceptionHandlingMiddleware.cs`, `tests/RoleAuthorizationTests.cs`, `tests/UserServiceTests.cs`, `docs/API.md`.
   - Steps: add `Reviewer = 3`; new policies from section 3; Reviewer in `job.*`.
   - Verify: BE check; every endpoint tested for all four roles.
-- [ ] **P0-FE-02** · Frontend · `frontend-developer` · `react-best-practices`, `a11y-audit`
+- [x] **P0-FE-02** · Frontend · `frontend-developer` · `react-best-practices`, `a11y-audit`
   - Files: `features/account/permissions.ts` and test, `app/roles.test.tsx`, `features/users/components/RoleBadge.tsx`, `UserDialog.tsx`, `pages/UsersPage.tsx`, `i18n/en.json`, `ar.json`.
   - Steps: add role, permissions and labels.
   - Verify: FE check; a Reviewer can be created and sees no write actions.
 
 ### Phase 1 — Offer review and print gate
 
-- [ ] **P1-BE-01** · Backend · `database-architect` · `senior-backend`
+- [x] **P1-BE-01** · Backend · `database-architect` · `senior-backend`
   - Steps: implement the review columns and `document_reviews` from 4.2; `Exempt` backfill and trigger from 4.3; add the `reviews` topic.
   - Files: new `domain/Enums/ReviewStatus.cs`, `domain/Models/DocumentReview.cs`, `Offer.cs`, configurations, migration `AddReviewWorkflow`, `core/Live/ChangeTopics.cs`, `tests/LiveUpdateTests.cs`.
   - Verify: migration on a copy of local data marks non-drafts `Exempt`.
-- [ ] **P1-BE-02** · Backend · `backend-architect` then `fullstack-developer` · `senior-architect`, `senior-backend`
+- [x] **P1-BE-02** · Backend · `backend-architect` then `fullstack-developer` · `senior-architect`, `senior-backend`
   - Files: new `core/Services/ReviewService.cs`, `core/IService/IReviewService.cs`, `core/DTOs/ReviewDtos/`, `OfferService.cs`, `api/Controllers/OffersController.cs`, new `ReviewsController.cs`.
   - Steps: one state machine shared by offers and POs; submit reuses the issue validation (`ValidateForIssueAsync`); invalidation, `content_revision`, xmin conflicts, print refused until approved or released (never for Admin), self-review rule, issue gate, print endpoint, queue and summary; `UserService.DeleteAsync` refuses (409) when the user has documents, unless an Admin forces it.
   - Verify: new `tests/ReviewWorkflowTests.cs` covering every transition, stale approval (409), edit after approval, each role against print.
-- [ ] **P1-BE-03** · Backend · `fullstack-developer` · `senior-backend`
+- [x] **P1-BE-03** · Backend · `fullstack-developer` · `senior-backend`
   - Steps: add the offer review types (7.1) and review and print actions (7.2); put `[Audit]` or `[NoAudit]` on every new mutating action.
   - Files: `NotificationTypes.cs`, `NotificationAudience.cs`, `AuditActions.cs`, controllers; notification and audit tests.
   - Verify: BE check, recipients asserted per 7.1.
-- [ ] **P1-FE-01** · Frontend · `frontend-developer` · `frontend-design`, `impeccable`, `emil-design-eng`
+- [x] **P1-FE-01** · Frontend · `frontend-developer` · `frontend-design`, `impeccable`, `emil-design-eng`
   - Files: new `features/reviews/` (`api.ts`, `types.ts`, `components/ReviewCard.tsx`, `ReviewBadge.tsx`, `ReviewTimeline.tsx`, `ReviewActionDialog.tsx`), `pages/OfferDetailsPage.tsx`, `components/OfferCard.tsx`, `VersionHistory.tsx`, `lib/live/topics.ts`, i18n.
   - Steps: Review card and badges; live refresh; move the details header actions into their own component (the page is 486 lines).
   - Verify: FE check; approving in one browser unlocks Print in another without reload.
-- [ ] **P1-FE-02** · Frontend · `fullstack-developer` · `react-best-practices`, `webapp-testing`
+- [x] **P1-FE-02** · Frontend · `fullstack-developer` · `react-best-practices`, `webapp-testing`
   - Files: `pdf/PrintProvider.tsx`, `OfferDetailsPage.tsx`, `components/builder/BuilderWorkspace.tsx`, `ReviewDialog.tsx` (rename), `pdf/print.test.tsx`.
   - Steps: print only through the print endpoint, using current records; remove the builder print button for every role; "Submit for review" replaces "Issue" for Sales; clear the print target (6.1.4); watermarked on-screen preview for unapproved documents, no print from it.
   - Verify: tests that only an Admin can reach `window.print` for unapproved or pending documents (unreleased), and nobody for unsaved ones, including Ctrl+P after an earlier print.
-- [ ] **P1-FE-03** · Frontend · `frontend-developer` · `react-best-practices`
+- [x] **P1-FE-03** · Frontend · `frontend-developer` · `react-best-practices`
   - Steps: add the offer review types with routes and both languages; add the new audit action labels.
   - Files: `features/notifications/types.ts`, `formatters.ts`, `features/audit/` labels, i18n.
   - Verify: FE check, both languages render every new type.
-- [ ] **P1-BE-04** · Both · `code-reviewer`, `security-auditor` · `code-reviewer`, `senior-security`
+- [x] **P1-BE-04** · Both · `code-reviewer`, `security-auditor` · `code-reviewer`, `senior-security`
   - Files: none planned; fixes go into the files the findings name. Log results in 9.4.
   - Steps: review Phase 1 diffs for bypasses before release.
   - Verify: findings fixed or recorded in the log.
 
-- [ ] **P1-BE-05** · Backend · `fullstack-developer` · `senior-backend`, `senior-security`
+- [x] **P1-BE-05** · Backend · `fullstack-developer` · `senior-backend`, `senior-security`
   - Files: `api/Authorization/Policies.cs`, `core/Services/ReviewService.cs`, `OfferService.cs`, `UserService.cs`, `api/Controllers/OffersController.cs`, `UsersController.cs`, `core/Audit/AuditActions.cs`, `tests/ReviewWorkflowTests.cs`.
   - Steps: implement 2.4: release endpoint, `override` flag on locked actions, audit and notification. PO services do the same in P2-BE-04.
   - Verify: each lock in 2.4 is passed by Admin and refused (403) for every other role; each override leaves an audit entry.
-- [ ] **P1-FE-04** · Frontend · `frontend-developer` · `react-best-practices`, `webapp-testing`
+- [x] **P1-FE-04** · Frontend · `frontend-developer` · `react-best-practices`, `webapp-testing`
   - Files: `features/reviews/components/ReviewCard.tsx`, new `features/reviews/components/OverrideDialog.tsx`, `features/offers/pages/OfferDetailsPage.tsx`, `features/account/permissions.ts`, `features/users/pages/UsersPage.tsx`, `i18n/en.json`, `ar.json`.
   - Steps: override confirmations, release button, "Issued without approval" badge.
   - Verify: FE check; an Admin releases, Sales prints, an edit locks it again.
@@ -1086,3 +1086,7 @@ when its last part is done; log each part.
 | 2026-12-28 | P1-BE-06, P1-FE-05 (pushed, not merged; boxes left unticked) | both | `feat/live-details`: BE `93b41c8`, FE `708adeb`, 23 Dec; no pull request | FE at `708adeb`: typecheck pass, 748 tests in 123 files pass, build pass. BE: not built or tested here (NuGet blocked), and no CI run without a pull request | Branch 2 was started before the 9.1 gate was met (P0-BE-03 unconfirmed, no owner test result for branch 1); no exception is recorded. To check: the server's offer document now leaves off a deactivated bank account, while the web app chooses the printed banks from its own list; confirm which is intended | Owner: confirm P0-BE-03 and the branch 1 test, then open pull requests for `feat/live-details` |
 | 2026-12-28 | P0-BE-03 | backend | `b87c3b5` in production | Owner confirmed on 28 Dec: migration ran and the feature works | Closes branch 1. The database backup and the 2027 preview check were not stated separately. Owner also approved having started branch 2 before this was recorded (exception to 9.1) | – |
 | 2026-12-28 | P1-BE-06, P1-FE-05 | both | `feat/live-details`: BE `ad60382` (PR #47), FE `177f16a` (PR #61); not merged | CI passed on both heads; FE locally: typecheck, 751 tests, build | New rule: an issued offer keeps a bank deactivated later (2.3), in both apps; a new version drops it. Offers without a stored selection use the banks in their saved snapshot. A deleted (not deactivated) account still disappears from old offers | Owner: test, merge backend then frontend. Then P0-BE-04 (`feat/offer-review`) |
+| 2026-12-28 | P1-BE-06, P1-FE-05 merged | both | BE merge `33dc281` (PR #47; docs PR #46 `e7f4f35`), FE merge `a0bf5bb` (PR #61) | Owner approved merge; CI green on all PRs | Closes branch 2 (`feat/live-details`). Branch 3 (`feat/offer-review`) created from updated `master`/`main` | P0-BE-04 |
+| 2026-12-29 | P0-BE-04, P0-FE-02, P1-BE-01 to P1-BE-05, P1-FE-01 to P1-FE-04 | both | `feat/offer-review`: BE `6d2de39`–`974f562`, `f665077` (PR #48); FE `ab85d21`–`b06ed7f` (PR #62); not merged | BE: `dotnet build -c Release` (0 warnings, 0 errors), `dotnet test -c Release` 496/496 passed. FE: `tsc --noEmit`, `vitest run` 769/769 in 125 files passed, `vite build` passed | P1-BE-04 audit passed. Added header Submit/Withdraw on drafts, `/offers/:id/edit` in-place `PUT` draft edits, Step 1 submit when complete, `reviewStatus` list filter, numeric/string role & status normalization, caller `CanPrint` on create/revise, `CanReview` on superseded unapproved issued versions, and force user-delete override audit; removed preview watermark per owner | Owner: restart local BE server, apply `AddReviewWorkflow`, test locally, merge BE PR #48 then FE PR #62. Then P4-FE-01 (`feat/home-and-review-queue`) |
+| 2026-12-30 | P1-FE-01 | frontend | `feat/offer-review`: FE `dafd53b` (PR #62); not merged | FE: `tsc --noEmit`, `vitest run` 781/781 in 125 files, `vite build` passed; Chrome CDP screenshots at 320/390/768/1440px EN+AR of the offer card grid | Rebuilt `OfferCard` to the owner-approved 29 Dec anatomy and hierarchy, with short EN/AR card review labels (other screens unchanged), `hover-fine` hover gating, explicit 1-column grid at narrow widths, and permission-gated 44×44 delete that never opens the offer. No backend DTO change or migration needed: the list projection already carries every review and audit field. Not verified: full authenticated Offers page in browser (mock `/jobs` broke the shell, local BE login returned 401); card grid was captured in an isolated harness | Owner: test and merge BE PR #48 then FE PR #62. Then P4-FE-01 (`feat/home-and-review-queue`) |
+| 2026-12-30 | P1-FE-01 (label fix) | both | `feat/offer-review`: FE `cf03bfb` (PR #62), BE docs pending on PR #48 | FE: `tsc --noEmit`, `vitest run` 781/781 in 125 files, `vite build` passed | Owner asked to shorten the review badge: `NotSubmitted` is now "Not submitted" / "لم تُرسل" (was "Draft, not submitted" / "مسودة لم تُرسل للمراجعة") and `PendingReview` is "Pending" / "قيد المراجعة" (was "Awaiting review" / "في انتظار المراجعة"). Single `reviews.badges.*` label set used on every screen; duplicate `offers.card.reviewLabels` and unused `compact` removed. Plan section 5 badge table updated. Print lock text "Awaiting review before printing" unchanged | Owner: test and merge BE PR #48 then FE PR #62. Then P4-FE-01 (`feat/home-and-review-queue`) |

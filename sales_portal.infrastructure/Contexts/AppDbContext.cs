@@ -33,6 +33,7 @@ public class AppDbContext : DbContext
     public DbSet<AnnouncementReceipt> AnnouncementReceipts => Set<AnnouncementReceipt>();
     public DbSet<ChatMessageOffer> ChatMessageOffers => Set<ChatMessageOffer>();
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
+    public DbSet<DocumentReview> DocumentReviews => Set<DocumentReview>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

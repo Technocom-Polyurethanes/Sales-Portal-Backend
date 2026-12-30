@@ -8,8 +8,9 @@ namespace sales_portal.api.Authorization;
 /// so changing what a role may do is a one-line change here.
 ///
 /// Admin       - everything.
-/// Sales       - create offers; view customers (with history), materials and bank accounts and create new ones.
-/// Accountant  - data import and every catalogue feature; offers are read only.
+/// Sales       - create offers and purchase orders; view catalogs and create/delete catalog items.
+/// Accountant  - data import and every catalogue feature; offers and POs are read only.
+/// Reviewer    - view documents and review queue; approve, request changes, or revoke reviews.
 /// </summary>
 public static class Policies
 {
@@ -18,6 +19,21 @@ public static class Policies
 
     /// <summary>Create, edit, revise and change the status of offers.</summary>
     public const string OffersWrite = nameof(OffersWrite);
+
+    /// <summary>Create, edit, revise and change the status of purchase orders.</summary>
+    public const string PurchaseOrdersWrite = nameof(PurchaseOrdersWrite);
+
+    /// <summary>Delete a purchase order.</summary>
+    public const string PurchaseOrdersDelete = nameof(PurchaseOrdersDelete);
+
+    /// <summary>Approve, request changes, or revoke document reviews.</summary>
+    public const string ReviewAct = nameof(ReviewAct);
+
+    /// <summary>View the review queue and summary.</summary>
+    public const string ReviewsView = nameof(ReviewsView);
+
+    /// <summary>Bypass workflow locks and release unapproved documents for printing.</summary>
+    public const string AdminOverride = nameof(AdminOverride);
 
     /// <summary>Create a customer, material or bank account.</summary>
     public const string CatalogCreate = nameof(CatalogCreate);
@@ -41,6 +57,11 @@ public static class Policies
     {
         Add(options, ManageUsers, UserRole.Admin);
         Add(options, OffersWrite, UserRole.Admin, UserRole.Sales);
+        Add(options, PurchaseOrdersWrite, UserRole.Admin, UserRole.Sales);
+        Add(options, PurchaseOrdersDelete, UserRole.Admin, UserRole.Sales);
+        Add(options, ReviewAct, UserRole.Admin, UserRole.Reviewer);
+        Add(options, ReviewsView, UserRole.Admin, UserRole.Sales, UserRole.Reviewer);
+        Add(options, AdminOverride, UserRole.Admin);
         Add(options, CatalogCreate, UserRole.Admin, UserRole.Sales, UserRole.Accountant);
         Add(options, CatalogEdit, UserRole.Admin, UserRole.Accountant);
         Add(options, CatalogDelete, UserRole.Admin, UserRole.Sales, UserRole.Accountant);
